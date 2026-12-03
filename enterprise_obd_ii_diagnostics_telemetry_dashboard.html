@@ -5,11 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Enterprise OBD-II Diagnostics & Telemetry Dashboard</title>
     <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
     <script>
-        tailwind.config = {
+        if (window.tailwind) tailwind.config = {
             darkMode: 'class',
             theme: {
                 extend: {
@@ -60,21 +60,24 @@
         ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
         ::-webkit-scrollbar-thumb:hover { background: #334155; }
 
+        .no-scrollbar { scrollbar-width: none; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+
         .gauge-ring {
             transition: stroke-dashoffset 0.2s cubic-bezier(0.4, 0, 0.2, 1);
         }
     </style>
     <!-- PWA Manifest Link -->
-    <link rel="manifest" href="manifest.json">
+    <!-- Add manifest.json next to this file to enable PWA install -->
     <meta name="theme-color" content="#0b0f17">
     
     <!-- Register Service Worker -->
     <script>
-      if ("serviceWorker" in navigator) {
+      if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
         window.addEventListener("load", () => {
           navigator.serviceWorker.register("sw.js")
-            .then((reg) => console.log("Service Worker registered successfully:", reg.scope))
-            .catch((err) => console.error("Service Worker registration failed:", err));
+            .then((reg) => console.log("Service Worker registered:", reg.scope))
+            .catch((err) => console.warn("Service Worker not registered (sw.js missing?):", err.message));
         });
       }
     </script>
@@ -113,7 +116,7 @@
                 <!-- Flight Recorder Status Pill -->
                 <div id="recorder-pill" class="hidden items-center gap-2 px-3 py-1.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-mono font-semibold animate-pulse">
                     <i data-lucide="disc" class="w-4 h-4"></i>
-                    <span>REC: <span id="rec-count font-bold">0</span> frames</span>
+                    <span>REC: <span id="rec-count" class="font-bold">0</span> frames</span>
                 </div>
 
                 <!-- Simulation Mode Toggle -->
@@ -145,6 +148,9 @@
         <div class="flex overflow-x-auto space-x-2 border-b border-slate-800 text-xs font-mono font-semibold no-scrollbar">
             <button id="tab-telemetry-btn" class="px-4 py-3 border-b-2 border-cyan-400 text-cyan-400 flex items-center gap-2 whitespace-nowrap">
                 <i data-lucide="gauge" class="w-4 h-4"></i> Live HUD Gauges
+            </button>
+            <button id="tab-ediag-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="stethoscope" class="w-4 h-4"></i> EDIAG Elite
             </button>
             <button id="tab-graphing-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
                 <i data-lucide="activity" class="w-4 h-4"></i> Scope & Flight Recorder
@@ -349,6 +355,55 @@
             </div>
         </section>
 
+        <!-- TAB: EDIAG ELITE -->
+        <section id="section-ediag" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-5">
+                <div class="flex flex-wrap justify-between items-start gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono"><i data-lucide="stethoscope" class="w-6 h-6 text-cyan-400"></i> EDIAG ELITE &mdash; OBD-II Functions</h2>
+                        <p class="text-xs text-slate-400">SAE J1979 Modes 01&ndash;0A. Covers all post-1996 OBD-II protocols: J1850 PWM/VPW, ISO 9141-2, KWP2000, CAN 11/29-bit.</p>
+                    </div>
+                    <div class="flex flex-wrap gap-3 text-xs font-mono">
+                        <label class="text-slate-400">Protocol
+                            <select id="ed-proto" class="block mt-1 bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-cyan-400">
+                                <option value="0">0 &middot; Auto detect</option><option value="1">1 &middot; SAE J1850 PWM (Ford)</option><option value="2">2 &middot; SAE J1850 VPW (GM)</option>
+                                <option value="3">3 &middot; ISO 9141-2 (1996+)</option><option value="4">4 &middot; ISO 14230 KWP 5-baud</option><option value="5">5 &middot; ISO 14230 KWP fast</option>
+                                <option value="6">6 &middot; CAN 11-bit 500k</option><option value="7">7 &middot; CAN 29-bit 500k</option><option value="8">8 &middot; CAN 11-bit 250k</option><option value="9">9 &middot; CAN 29-bit 250k</option>
+                            </select></label>
+                        <label class="text-slate-400">Serial baud
+                            <select id="ed-baud" class="block mt-1 bg-slate-950 border border-slate-800 rounded px-2 py-1.5 text-cyan-400"><option>38400</option><option>115200</option><option>9600</option></select></label>
+                    </div>
+                </div>
+                <div id="ed-mode-banner" class="text-[11px] font-mono text-amber-400"></div>
+                <div id="ed-obd-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+                <div class="flex flex-wrap gap-2 items-center text-xs font-mono">
+                    <input id="ed-dtc-q" type="text" maxlength="5" placeholder="DTC Lookup e.g. P0420" class="bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-cyan-400 focus:outline-none focus:border-cyan-500 uppercase">
+                    <button id="ed-dtc-go" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 rounded-lg font-bold">LOOK UP</button>
+                </div>
+                <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+                    <h3 id="ed-out-title" class="text-sm font-bold text-slate-200 font-mono mb-2">Result</h3>
+                    <div id="ed-out" class="text-xs font-mono space-y-1 max-h-72 overflow-y-auto text-slate-300"><div class="text-slate-500">Run a function above.</div></div>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+                <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2 font-mono"><i data-lucide="wrench" class="w-5 h-5 text-purple-400"></i> 15 Daily-Use Maintenance Functions</h2>
+                <p class="text-xs text-slate-400">Service routines are manufacturer-specific. Each function runs a command sequence you enter from your vehicle&rsquo;s service documentation (saved in this browser). In simulator mode a dry run is shown and nothing is sent.</p>
+                <div id="ed-maint-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3"></div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-3">
+                <div class="flex flex-wrap justify-between items-center gap-3">
+                    <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2 font-mono"><i data-lucide="history" class="w-5 h-5 text-cyan-400"></i> History &amp; Reports</h2>
+                    <div class="flex gap-2 text-xs font-mono">
+                        <button id="ed-report-btn" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 rounded-lg font-bold">EXPORT REPORT</button>
+                        <button id="ed-hist-clear" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-lg">Clear</button>
+                    </div>
+                </div>
+                <div id="ed-history" class="text-xs font-mono divide-y divide-slate-800 max-h-56 overflow-y-auto"></div>
+            </div>
+        </section>
+
         <!-- TAB 2: MULTI-CHANNEL TELEMETRY GRAPH & RECORDER -->
         <section id="section-graphing" class="space-y-6 hidden">
             <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
@@ -422,7 +477,7 @@
                                 <i data-lucide="timer" class="w-5 h-5 text-emerald-400"></i>
                                 Automatic Performance Drag Meter
                             </h3>
-                            <p class="text-xs text-slate-400">Timers automatically start when vehicle speed transitions from 0 to >1 km/h.</p>
+                            <p class="text-xs text-slate-400">Timers automatically start when vehicle speed transitions from 0 to &gt;1 km/h.</p>
                         </div>
                         <button id="reset-drag-btn" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono rounded-lg border border-slate-700">
                             Reset Timers
@@ -476,7 +531,8 @@
                             <span id="dyno-torque" class="text-3xl font-bold text-slate-200">0 Nm</span>
                         </div>
                     </div>
-                    <p class="text-[11px] text-slate-500 leading-relaxed">Derived from Mass Air Flow (MAF), Engine RPM, and vehicle mass parameters.</p>
+                    <div class="text-xs font-mono text-slate-400 text-center">Power-to-weight: <span id="dyno-pw" class="text-cyan-400 font-bold">0</span> HP/tonne</div>
+                    <p class="text-[11px] text-slate-500 leading-relaxed">Rough estimate derived from Mass Air Flow (MAF) and Engine RPM; vehicle mass is used for the power-to-weight figure.</p>
                 </div>
 
             </div>
@@ -746,15 +802,7 @@
                                 <th class="p-2 text-right">Action</th>
                             </tr>
                         </thead>
-                        <tbody id="custom-pid-list" class="divide-y divide-slate-800">
-                            <tr>
-                                <td class="p-2 text-cyan-400">7E0</td>
-                                <td class="p-2 font-bold">221155</td>
-                                <td class="p-2 text-amber-400">(A*256+B)/100</td>
-                                <td class="p-2 text-slate-300">Transmission Actual Torque</td>
-                                <td class="p-2 text-right"><button class="text-red-400 hover:underline">Remove</button></td>
-                            </tr>
-                        </tbody>
+                        <tbody id="custom-pid-list" class="divide-y divide-slate-800"></tbody>
                     </table>
                 </div>
             </div>
@@ -791,16 +839,33 @@
             <div class="space-y-3">
                 <div>
                     <label class="text-xs text-slate-300 block mb-1">Cylinder 1 Code:</label>
-                    <input type="text" value="A1B2C3D" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
+                    <input id="inj-code-1" type="text" maxlength="7" value="A1B2C3D" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
                 </div>
                 <div>
                     <label class="text-xs text-slate-300 block mb-1">Cylinder 2 Code:</label>
-                    <input type="text" value="E4F5G6H" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
+                    <input id="inj-code-2" type="text" maxlength="7" value="E4F5G6H" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
                 </div>
             </div>
             <div class="flex justify-end space-x-3 pt-2">
                 <button id="close-injector-modal" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold">Cancel</button>
                 <button id="save-injector-codes" class="px-4 py-2 bg-purple-600 text-white rounded-lg text-xs font-bold">WRITE TO ECU</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAINTENANCE MODAL -->
+    <div id="modal-maint" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-lg w-full m-4 space-y-3 shadow-2xl font-mono text-xs">
+            <h3 id="mt-title" class="text-lg font-bold text-slate-100"></h3>
+            <p id="mt-pre" class="text-amber-400"></p>
+            <label class="block text-slate-400">Command sequence (one per line, # = comment)
+                <textarea id="mt-seq" rows="5" spellcheck="false" placeholder="ATSH 7E0&#10;1003&#10;..." class="w-full mt-1 bg-slate-950 border border-slate-800 rounded p-2 text-cyan-400"></textarea></label>
+            <label class="flex items-center gap-2 text-slate-300"><input id="mt-ok" type="checkbox"> Preconditions are met and I am authorised to service this vehicle</label>
+            <div id="mt-log" class="bg-slate-950 border border-slate-800 rounded p-2 h-28 overflow-y-auto text-emerald-400"></div>
+            <div class="flex justify-end gap-2">
+                <button id="mt-save" class="px-3 py-2 bg-slate-800 text-slate-300 rounded-lg font-bold">Save sequence</button>
+                <button id="mt-close" class="px-3 py-2 bg-slate-800 text-slate-300 rounded-lg font-bold">Close</button>
+                <button id="mt-run" class="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-bold">RUN</button>
             </div>
         </div>
     </div>
@@ -814,10 +879,14 @@
         let isRecording = false;
         let recordedFrames = [];
         let simInterval = null;
+        let serialPort = null;
+        const SAMPLE_MS = 250;          // loop period
+        const MAX_RECORDED_FRAMES = 20000;
 
         // Telemetry Data Store
         const telemetry = {
             rpm: 0,
+            rpmMin: null,
             rpmPeak: 0,
             speed: 0,
             speedPeak: 0,
@@ -837,6 +906,9 @@
         const dragData = {
             state: 'READY', // READY, RUNNING, FINISHED
             startTime: 0,
+            lastTick: 0,
+            distance: 0,        // metres
+            prevSpeed: 0,
             t0_100: null,
             t0_160: null,
             tQuarter: null
@@ -844,7 +916,7 @@
 
         // Canvas Scope Buffers
         const timeSeries = {
-            maxSize: 30,
+            maxSize: 30 * (1000 / SAMPLE_MS),   // samples, not seconds
             labels: [],
             rpm: [],
             speed: [],
@@ -855,18 +927,26 @@
 
         // --- DOM LOAD & INITIALIZATION ---
         document.addEventListener('DOMContentLoaded', () => {
-            lucide.createIcons();
+            refreshIcons();
             setupTabNavigation();
             setupEventListeners();
             initEmissionsGrid();
             initMisfireGrid();
             initCanvas();
+            initCustomPids();
+            updateGaugesUI();
         });
+
+        // Lucide is loaded from a CDN: don't let a failed load break the whole app
+        function refreshIcons() {
+            if (window.lucide && typeof lucide.createIcons === 'function') lucide.createIcons();
+        }
 
         // --- NAVIGATION TABS ---
         function setupTabNavigation() {
             const tabs = [
                 { btn: 'tab-telemetry-btn', sec: 'section-telemetry' },
+                { btn: 'tab-ediag-btn', sec: 'section-ediag' },
                 { btn: 'tab-graphing-btn', sec: 'section-graphing' },
                 { btn: 'tab-performance-btn', sec: 'section-performance' },
                 { btn: 'tab-resets-btn', sec: 'section-resets' },
@@ -889,6 +969,8 @@
                     document.getElementById(t.sec).classList.remove('hidden');
                     btnEl.classList.remove('border-transparent', 'text-slate-400');
                     btnEl.classList.add('border-cyan-400', 'text-cyan-400');
+                    // canvas has 0x0 size while its tab is hidden, so re-measure when shown
+                    if (t.sec === 'section-graphing') { resizeCanvas(); renderCanvas(); }
                 });
             });
         }
@@ -912,10 +994,10 @@
             document.getElementById('rec-export-csv').addEventListener('click', exportCSV);
 
             // Resets
-            document.getElementById('btn-reset-bms').addEventListener('click', () => executeReset('BMS Battery Profile Registered to ECU'));
-            document.getElementById('btn-reset-oil').addEventListener('click', () => executeReset('Oil & Inspection Counter Reset'));
-            document.getElementById('btn-epb-open').addEventListener('click', () => executeReset('EPB Calipers Opened (Service Mode)'));
-            document.getElementById('btn-epb-close').addEventListener('click', () => executeReset('EPB Calipers Closed (Normal Mode)'));
+            document.getElementById('btn-reset-bms').addEventListener('click', () => openMaint('bms'));
+            document.getElementById('btn-reset-oil').addEventListener('click', () => openMaint('oil'));
+            document.getElementById('btn-epb-open').addEventListener('click', () => openMaint('brk'));
+            document.getElementById('btn-epb-close').addEventListener('click', () => openMaint('brk'));
 
             // Injector Modal
             document.getElementById('btn-open-injector-modal').addEventListener('click', () => {
@@ -925,8 +1007,14 @@
                 document.getElementById('modal-injector').classList.add('hidden');
             });
             document.getElementById('save-injector-codes').addEventListener('click', () => {
+                const codes = ['inj-code-1', 'inj-code-2'].map(id => document.getElementById(id).value.trim().toUpperCase());
+                if (!codes.every(c => /^[A-Z0-9]{7}$/.test(c))) {
+                    alert('Each IMA code must be exactly 7 letters/digits.');
+                    return;
+                }
+                if (!requireLink('Injector coding')) return;
                 document.getElementById('modal-injector').classList.add('hidden');
-                executeReset('IMA Injector Codes Written Successfully');
+                executeReset('IMA Injector Codes Written Successfully', true);
             });
 
             // Drag Reset
@@ -941,6 +1029,26 @@
             // DTC Scan
             document.getElementById('scan-dtc-btn').addEventListener('click', scanDTCs);
             document.getElementById('clear-dtc-btn').addEventListener('click', clearDTCs);
+
+            // Terminal: Enter key
+            document.getElementById('terminal-input').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') sendTerminalCommand();
+            });
+
+            // DPF regeneration
+            document.getElementById('start-dpf-btn').addEventListener('click', startDpfRegen);
+            document.getElementById('stop-dpf-btn').addEventListener('click', () => stopDpfRegen(true));
+
+            // Custom PIDs
+            document.getElementById('add-pid-btn').addEventListener('click', addCustomPid);
+
+            // Modal: close on backdrop click / Escape
+            const modal = document.getElementById('modal-injector');
+            modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.add('hidden'); });
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape') modal.classList.add('hidden'); });
+
+            // Dyno weight changes should refresh immediately
+            document.getElementById('vehicle-weight').addEventListener('input', updateDyno);
         }
 
         // --- UNITS & DISPLAY ---
@@ -969,6 +1077,14 @@
             updateGaugesUI();
         }
 
+        // Guard for actions that talk to the ECU
+        function requireLink(what) {
+            if (isConnected) return true;
+            logTerminal(`[WARN] ${what} blocked: no ECU link. Enable the simulator or connect an adapter.`);
+            alert(`${what} requires an ECU connection.\nEnable SIMULATOR or connect an adapter first.`);
+            return false;
+        }
+
         // --- SIMULATOR & HARDWARE CONNECTIVITY ---
         function toggleSimulator() {
             isSimulation = !isSimulation;
@@ -979,38 +1095,27 @@
                 btn.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-mono font-bold hover:bg-emerald-500/20 transition";
                 label.innerText = "SIMULATOR: ACTIVE";
                 setConnectionStatus('CONNECTED', 'ECU Simulation Active');
+                isConnected = true;
                 startSimulationLoop();
                 logTerminal('[SIMULATOR] Virtual CAN-Bus Engine Online.');
             } else {
                 btn.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-xs font-mono font-bold hover:bg-amber-500/20 transition";
                 label.innerText = "SIMULATOR: OFF";
                 stopSimulationLoop();
+                isConnected = false;
                 setConnectionStatus('DISCONNECTED', 'Disconnected');
                 logTerminal('[SIMULATOR] Simulation Halted.');
             }
         }
 
         async function connectBluetooth() {
-            if (navigator.bluetooth) {
-                try {
-                    logTerminal('[BT] Requesting Bluetooth OBD-II device...');
-                    const device = await navigator.bluetooth.requestDevice({
-                        acceptAllDevices: true,
-                        optionalServices: ['00001101-0000-1000-8000-00805f9b34fb']
-                    });
-                    setConnectionStatus('CONNECTING', 'Pairing ELM327...');
-                    logTerminal(`[BT] Device Connected: ${device.name || 'ELM327'}`);
-                    setTimeout(() => {
-                        setConnectionStatus('CONNECTED', 'BT ECU Connected');
-                        startSimulationLoop();
-                    }, 1200);
-                } catch (err) {
-                    logTerminal(`[ERROR] Bluetooth Failed: ${err.message}`);
-                }
-            } else {
-                alert('Web Bluetooth API not supported in this browser. Enabling Simulator Mode.');
-                toggleSimulator();
+            if (!navigator.bluetooth) {
+                alert('Web Bluetooth is not available here. Use Chrome or Edge (desktop/Android) over https or localhost, or use USB Serial / the Simulator.');
+                return;
             }
+            if (ELM.port) { logTerminal('[BT] Already connected.'); return; }
+            logTerminal('[BT] Requesting Bluetooth LE OBD-II adapter...');
+            await initElm(() => ELM.openBle(), 'Bluetooth LE');
         }
 
         async function connectSerial() {
@@ -1018,10 +1123,9 @@
                 try {
                     logTerminal('[SERIAL] Requesting Serial Port access...');
                     const port = await navigator.serial.requestPort();
-                    await port.open({ baudRate: 38400 });
-                    setConnectionStatus('CONNECTED', 'USB Serial ECU Connected');
-                    logTerminal('[SERIAL] Handshake Established @ 38400 baud.');
-                    startSimulationLoop();
+                    serialPort = port;
+                    const baud = parseInt(document.getElementById('ed-baud').value, 10);
+                    await initElm(async () => { await port.open({ baudRate: baud }); await ELM.open(port); }, `USB serial @ ${baud} baud`);
                 } catch (err) {
                     logTerminal(`[ERROR] Serial Error: ${err.message}`);
                 }
@@ -1036,6 +1140,7 @@
             else if (state === 'CONNECTING') ind.className = "w-3 h-3 rounded-full bg-amber-500 animate-ping";
             else ind.className = "w-3 h-3 rounded-full bg-red-500 shadow-lg shadow-red-500/50";
             ind.title = msg;
+            if (typeof updateEdiagBanner === 'function') updateEdiagBanner();
         }
 
         // --- TELEMETRY SIMULATION LOOP ---
@@ -1047,15 +1152,17 @@
                 
                 // Realistic engine dynamic values
                 telemetry.rpm = Math.floor(2100 + Math.sin(time * 2) * 1400 + Math.random() * 80);
-                telemetry.speed = Math.max(0, Math.floor(70 + Math.sin(time * 1.2) * 50));
+                telemetry.speed = Math.max(0, Math.floor(85 + Math.sin(time * 0.35) * 100));  // dips to 0, peaks ~185
                 telemetry.boost = parseFloat((0.85 + Math.sin(time * 2) * 0.65).toFixed(2));
                 telemetry.coolant = Math.min(92, Math.floor(89 + Math.sin(time * 0.05) * 2));
+                telemetry.battery = parseFloat((13.9 + Math.sin(time * 0.7) * 0.2).toFixed(1));
                 telemetry.oilTemp = Math.min(97, Math.floor(94 + Math.sin(time * 0.04) * 3));
                 telemetry.throttle = Math.floor(15 + (telemetry.rpm / 7000) * 75);
                 telemetry.fuelRail = Math.floor(1350 + Math.sin(time * 2.5) * 350);
                 telemetry.maf = parseFloat((12 + (telemetry.rpm / 7000) * 65).toFixed(1));
 
                 // Peaks
+                if (telemetry.rpmMin === null || telemetry.rpm < telemetry.rpmMin) telemetry.rpmMin = telemetry.rpm;
                 if (telemetry.rpm > telemetry.rpmPeak) telemetry.rpmPeak = telemetry.rpm;
                 if (telemetry.speed > telemetry.speedPeak) telemetry.speedPeak = telemetry.speed;
                 if (telemetry.boost > telemetry.boostPeak) telemetry.boostPeak = telemetry.boost;
@@ -1068,11 +1175,13 @@
 
                 // Flight Recorder Capture
                 if (isRecording) {
-                    recordedFrames.push({
-                        timestamp: new Date().toISOString(),
-                        ...telemetry
-                    });
-                    document.getElementById('rec-count').innerText = recordedFrames.length;
+                    if (recordedFrames.length >= MAX_RECORDED_FRAMES) {
+                        toggleRecording();
+                        logTerminal(`[RECORDER] Auto-stopped at ${MAX_RECORDED_FRAMES} frames.`);
+                    } else {
+                        recordedFrames.push({ timestamp: new Date().toISOString(), ...telemetry });
+                        document.getElementById('rec-count').innerText = recordedFrames.length;
+                    }
                 }
 
                 // UI Render
@@ -1080,11 +1189,14 @@
                 renderCanvas();
                 updateDyno();
 
-            }, 250);
+            }, SAMPLE_MS);
         }
 
         function stopSimulationLoop() {
             if (simInterval) clearInterval(simInterval);
+            simInterval = null;
+            liveRun = false;
+            stopDpfRegen(false);
         }
 
         // --- UPDATE HUD UI ---
@@ -1092,6 +1204,7 @@
             // RPM
             document.getElementById('val-rpm').innerText = telemetry.rpm;
             document.getElementById('val-rpm-peak').innerText = telemetry.rpmPeak;
+            document.getElementById('val-rpm-min').innerText = telemetry.rpmMin === null ? 0 : telemetry.rpmMin;
             const rpmOffset = 376 - (Math.min(telemetry.rpm, 7000) / 7000) * 282;
             document.getElementById('rpm-ring').style.strokeDashoffset = rpmOffset;
 
@@ -1118,7 +1231,7 @@
             document.getElementById('val-boost').innerText = boostVal;
             document.getElementById('val-boost-peak').innerText = boostPeakVal;
             const boostMaxScale = isMetric ? 2.5 : 35;
-            const boostOffset = 376 - (Math.min(boostVal, boostMaxScale) / boostMaxScale) * 282;
+            const boostOffset = 376 - (Math.min(Math.max(boostVal, 0), boostMaxScale) / boostMaxScale) * 282;
             document.getElementById('boost-ring').style.strokeDashoffset = boostOffset;
 
             // Tile Values
@@ -1134,7 +1247,7 @@
             document.getElementById('val-oil-temp').innerText = oilDisplay;
             document.getElementById('bar-oil-temp').style.width = `${Math.min(100, (telemetry.oilTemp / 130) * 100)}%`;
 
-            document.getElementById('val-battery').innerText = telemetry.battery;
+            document.getElementById('val-battery').innerText = telemetry.battery.toFixed(1);
             document.getElementById('val-throttle').innerText = telemetry.throttle;
             document.getElementById('bar-throttle').style.width = `${telemetry.throttle}%`;
 
@@ -1146,50 +1259,86 @@
         }
 
         // --- PERFORMANCE TIMERS & DYNO ---
+        function setDragStatus(id, text, kind) {
+            const el = document.getElementById(id);
+            el.innerText = text;
+            const cls = {
+                ready: 'bg-slate-800 text-slate-400',
+                run: 'bg-cyan-500/20 text-cyan-400 font-bold animate-pulse',
+                done: 'bg-emerald-500/20 text-emerald-400 font-bold'
+            }[kind];
+            el.className = `text-[10px] px-2 py-0.5 rounded ${cls}`;
+        }
+
+        function clearDragDisplay() {
+            ['0-100', '0-160'].forEach(k => { document.getElementById(`time-${k}`).innerText = '--.-- s'; setDragStatus(`status-${k}`, 'READY', 'ready'); });
+            document.getElementById('time-quarter').innerText = '--.-- s';
+            setDragStatus('status-quarter', 'READY', 'ready');
+        }
+
         function updatePerformanceTimers() {
-            if (dragData.state === 'READY' && telemetry.speed > 2) {
+            const now = Date.now();
+            const speed = telemetry.speed;
+
+            // Start on a 0 -> >1 km/h transition (not merely "speed > 2")
+            if (dragData.state === 'READY' && dragData.prevSpeed <= 1 && speed > 1) {
+                clearDragDisplay();
                 dragData.state = 'RUNNING';
-                dragData.startTime = Date.now();
-                document.getElementById('status-0-100').innerText = "TIMING...";
-                document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold animate-pulse";
+                dragData.startTime = now;
+                dragData.lastTick = now;
+                dragData.distance = 0;
+                dragData.t0_100 = dragData.t0_160 = dragData.tQuarter = null;
+                ['0-100', '0-160', 'quarter'].forEach(k => setDragStatus(`status-${k}`, 'TIMING...', 'run'));
             } else if (dragData.state === 'RUNNING') {
-                const elapsed = (Date.now() - dragData.startTime) / 1000;
-                
-                if (!dragData.t0_100 && telemetry.speed >= 100) {
+                const elapsed = (now - dragData.startTime) / 1000;
+                const dt = (now - dragData.lastTick) / 1000;
+                dragData.lastTick = now;
+                dragData.distance += (speed / 3.6) * dt;   // km/h -> m/s
+
+                if (dragData.t0_100 === null && speed >= 100) {
                     dragData.t0_100 = elapsed.toFixed(2);
                     document.getElementById('time-0-100').innerText = `${dragData.t0_100} s`;
-                    document.getElementById('status-0-100').innerText = "DONE";
-                    document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold";
+                    setDragStatus('status-0-100', 'DONE', 'done');
                 }
-
-                if (!dragData.t0_160 && telemetry.speed >= 160) {
+                if (dragData.t0_160 === null && speed >= 160) {
                     dragData.t0_160 = elapsed.toFixed(2);
                     document.getElementById('time-0-160').innerText = `${dragData.t0_160} s`;
-                    document.getElementById('status-0-160').innerText = "DONE";
-                    document.getElementById('status-0-160').className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold";
+                    setDragStatus('status-0-160', 'DONE', 'done');
+                }
+                if (dragData.tQuarter === null && dragData.distance >= 402.336) {
+                    dragData.tQuarter = elapsed.toFixed(2);
+                    document.getElementById('time-quarter').innerText = `${dragData.tQuarter} s`;
+                    setDragStatus('status-quarter', 'DONE', 'done');
+                }
+
+                // Vehicle stopped: end the run, keep finished times, reset unfinished ones
+                if (speed <= 1) {
+                    dragData.state = 'READY';
+                    if (dragData.t0_100 === null) { document.getElementById('time-0-100').innerText = '--.-- s'; setDragStatus('status-0-100', 'READY', 'ready'); }
+                    if (dragData.t0_160 === null) { document.getElementById('time-0-160').innerText = '--.-- s'; setDragStatus('status-0-160', 'READY', 'ready'); }
+                    if (dragData.tQuarter === null) { document.getElementById('time-quarter').innerText = '--.-- s'; setDragStatus('status-quarter', 'READY', 'ready'); }
                 }
             }
+            dragData.prevSpeed = speed;
         }
 
         function resetDragMeter() {
             dragData.state = 'READY';
-            dragData.t0_100 = null;
-            dragData.t0_160 = null;
-            document.getElementById('time-0-100').innerText = "--.-- s";
-            document.getElementById('time-0-160').innerText = "--.-- s";
-            document.getElementById('time-quarter').innerText = "--.-- s";
-            document.getElementById('status-0-100').innerText = "READY";
-            document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400";
+            dragData.t0_100 = dragData.t0_160 = dragData.tQuarter = null;
+            dragData.distance = 0;
+            clearDragDisplay();
         }
 
         function updateDyno() {
-            const weight = parseFloat(document.getElementById('vehicle-weight').value) || 1500;
-            // Simplified Dyno algorithm: HP ~ (MAF g/s * 1.25)
+            const weight = parseFloat(document.getElementById('vehicle-weight').value);
+            if (!(weight > 0)) return;
+            // Simplified estimate: crank HP ~ MAF (g/s) * 3.4
             const calculatedHP = Math.floor(telemetry.maf * 3.4);
             const calculatedNm = Math.floor((calculatedHP * 7125) / Math.max(1000, telemetry.rpm));
 
             document.getElementById('dyno-hp').innerText = `${calculatedHP} HP`;
             document.getElementById('dyno-torque').innerText = `${calculatedNm} Nm`;
+            document.getElementById('dyno-pw').innerText = ((calculatedHP / Math.max(weight, 1)) * 1000).toFixed(0);
         }
 
         // --- CANVAS MULTI-AXIS SCOPE ---
@@ -1204,12 +1353,19 @@
 
         function resizeCanvas() {
             if (!canvas) return;
-            canvas.width = canvas.parentElement.clientWidth;
-            canvas.height = canvas.parentElement.clientHeight;
+            const w = canvas.parentElement.clientWidth;
+            const h = canvas.parentElement.clientHeight;
+            if (!w || !h) return;                       // hidden tab
+            const dpr = window.devicePixelRatio || 1;
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(h * dpr);
+            canvas.style.width = w + 'px';
+            canvas.style.height = h + 'px';
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         }
 
         function setGraphBuffer(sec) {
-            timeSeries.maxSize = sec;
+            timeSeries.maxSize = sec * (1000 / SAMPLE_MS);
             ['buf-10', 'buf-30', 'buf-60'].forEach(id => {
                 document.getElementById(id).className = "px-2.5 py-1 bg-slate-800 border border-slate-700 rounded text-slate-300";
             });
@@ -1237,19 +1393,23 @@
 
         function renderCanvas() {
             if (!ctx || !canvas) return;
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const W = canvas.parentElement.clientWidth;
+            const H = canvas.parentElement.clientHeight;
+            if (!W || !H) return;                       // tab hidden, nothing to draw
+            if (canvas.style.width !== W + 'px') resizeCanvas();
+            ctx.clearRect(0, 0, W, H);
 
             // Draw Grid Lines
             ctx.strokeStyle = '#1e293b';
             ctx.lineWidth = 1;
-            for (let i = 0; i < canvas.height; i += 40) {
+            for (let i = 0; i < H; i += 40) {
                 ctx.beginPath();
                 ctx.moveTo(0, i);
-                ctx.lineTo(canvas.width, i);
+                ctx.lineTo(W, i);
                 ctx.stroke();
             }
 
-            const step = canvas.width / (timeSeries.maxSize - 1);
+            const step = W / (timeSeries.maxSize - 1);
 
             // Helper to draw trace line
             const drawTrace = (data, color, maxVal) => {
@@ -1258,7 +1418,7 @@
                 ctx.beginPath();
                 data.forEach((val, index) => {
                     const x = index * step;
-                    const y = canvas.height - (val / maxVal) * (canvas.height - 20) - 10;
+                    const y = H - (Math.max(0, Math.min(val, maxVal)) / maxVal) * (H - 20) - 10;
                     if (index === 0) ctx.moveTo(x, y);
                     else ctx.lineTo(x, y);
                 });
@@ -1291,7 +1451,7 @@
                 pill.classList.remove('flex');
                 logTerminal(`[RECORDER] Captured ${recordedFrames.length} flight telemetry frames.`);
             }
-            lucide.createIcons();
+            refreshIcons();
         }
 
         function exportCSV() {
@@ -1300,17 +1460,17 @@
                 return;
             }
 
-            const headers = Object.keys(recordedFrames[0]).join(",");
-            const rows = recordedFrames.map(f => Object.values(f).join(","));
-            const csvContent = "data:text/csv;charset=utf-8," + [headers, ...rows].join("\n");
-            
-            const encodedUri = encodeURI(csvContent);
+            const keys = Object.keys(recordedFrames[0]);
+            const rows = recordedFrames.map(f => keys.map(k => f[k] === null ? '' : f[k]).join(","));
+            const blob = new Blob([[keys.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
-            link.setAttribute("href", encodedUri);
-            link.setAttribute("download", `OBD_Flight_Log_${Date.now()}.csv`);
+            link.href = url;
+            link.download = `OBD_Flight_Log_${Date.now()}.csv`;
             document.body.appendChild(link);
             link.click();
             document.body.removeChild(link);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
         }
 
         // --- DYNAMIC EMISSIONS READINESS MATRIX ---
@@ -1360,7 +1520,8 @@
         }
 
         // --- PRO SERVICE RESETS EXECUTION ---
-        function executeReset(title) {
+        function executeReset(title, linkChecked = false) {
+            if (!linkChecked && !requireLink('Service reset')) return;
             logTerminal(`[ECU WRITE] Command Sent: ${title}`);
             alert(`[ECU Service Reset Success]\n${title}`);
         }
@@ -1372,9 +1533,11 @@
             if (!cmd) return;
             logTerminal(`> TX: ${cmd}`);
             input.value = '';
-            setTimeout(() => {
-                logTerminal(`< RX: OK (${cmd})`);
-            }, 200);
+            if (!isConnected) {
+                logTerminal('[WARN] No ECU link: command not sent.');
+                return;
+            }
+            obd(cmd, true).then(r => logTerminal('< RX: ' + r.replace(/\n/g, ' | ')));
         }
 
         function logTerminal(msg) {
@@ -1386,6 +1549,7 @@
         }
 
         function scanDTCs() {
+            if (!requireLink('DTC scan')) return;
             logTerminal('> TX: 03 (Request Diagnostic Fault Codes)');
             const tbody = document.getElementById('dtc-table-body');
             tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-cyan-400 font-mono animate-pulse">Scanning Powertrain Modules...</td></tr>`;
@@ -1404,9 +1568,564 @@
         }
 
         function clearDTCs() {
+            if (!requireLink('Clearing DTCs')) return;
+            if (!confirm('Clear all stored fault codes and freeze-frame data? I/M readiness monitors will reset.')) return;
             logTerminal('> TX: 04 (Clear DTC Error Information)');
             document.getElementById('dtc-table-body').innerHTML = `<tr><td colspan="5" class="p-6 text-center text-emerald-400 font-mono">DTC Fault Memory Successfully Cleared.</td></tr>`;
         }
+
+        // --- DPF REGENERATION (simulated) ---
+        let dpfTimer = null;
+        let dpfProgress = 0;
+
+        function setDpfUI(running) {
+            const start = document.getElementById('start-dpf-btn');
+            const stop = document.getElementById('stop-dpf-btn');
+            const pill = document.getElementById('dpf-status-pill');
+            start.disabled = running;
+            start.classList.toggle('opacity-50', running);
+            start.classList.toggle('cursor-not-allowed', running);
+            stop.disabled = !running;
+            stop.className = running
+                ? 'px-6 py-3 bg-red-600 hover:bg-red-500 text-white font-mono font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition'
+                : 'px-6 py-3 bg-slate-800 text-slate-500 font-mono font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-not-allowed transition';
+            pill.innerText = running ? 'REGENERATING' : 'STANDBY';
+            pill.className = running
+                ? 'px-3 py-1 rounded-full text-xs font-mono font-bold bg-orange-500/20 text-orange-400 border border-orange-500/40 animate-pulse'
+                : 'px-3 py-1 rounded-full text-xs font-mono font-bold bg-slate-800 text-slate-400 border border-slate-700';
+        }
+
+        function renderDpfProgress() {
+            document.getElementById('dpf-progress-percent').innerText = `${Math.round(dpfProgress)}%`;
+            document.getElementById('dpf-progress-bar').style.width = `${dpfProgress}%`;
+        }
+
+        function startDpfRegen() {
+            if (dpfTimer) return;
+            if (!requireLink('DPF regeneration')) return;
+            if (!confirm('Static DPF regeneration runs the exhaust at very high temperature.\nOnly continue with the vehicle stationary, outdoors, away from flammable material. Start?')) return;
+            dpfProgress = 0;
+            renderDpfProgress();
+            setDpfUI(true);
+            logTerminal('[DPF] Forced regeneration started (simulated).');
+            const startSoot = telemetry.dpfSoot;
+            dpfTimer = setInterval(() => {
+                dpfProgress = Math.min(100, dpfProgress + 2);
+                telemetry.dpfSoot = Math.max(0, startSoot * (1 - dpfProgress / 100));
+                renderDpfProgress();
+                updateGaugesUI();
+                if (dpfProgress >= 100) {
+                    clearInterval(dpfTimer);
+                    dpfTimer = null;
+                    setDpfUI(false);
+                    logTerminal('[DPF] Regeneration complete.');
+                }
+            }, 500);
+        }
+
+        function stopDpfRegen(userAborted) {
+            if (!dpfTimer) return;
+            clearInterval(dpfTimer);
+            dpfTimer = null;
+            setDpfUI(false);
+            logTerminal(userAborted ? '[DPF] Regeneration aborted by user.' : '[DPF] Regeneration halted: ECU link lost.');
+        }
+
+        // --- CUSTOM PID BUILDER ---
+        const customPids = [
+            { header: '7E0', pid: '221155', formula: '(A*256+B)/100', label: 'Transmission Actual Torque' }
+        ];
+
+        function initCustomPids() { renderCustomPids(); }
+
+        function renderCustomPids() {
+            const tbody = document.getElementById('custom-pid-list');
+            tbody.innerHTML = '';
+            if (customPids.length === 0) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 5; td.className = 'p-4 text-center text-slate-500'; td.textContent = 'No custom PIDs saved.';
+                tr.appendChild(td); tbody.appendChild(tr);
+                return;
+            }
+            customPids.forEach((p, idx) => {
+                const tr = document.createElement('tr');
+                [['text-cyan-400', p.header], ['font-bold', p.pid], ['text-amber-400', p.formula], ['text-slate-300', p.label]].forEach(([cls, text]) => {
+                    const td = document.createElement('td');
+                    td.className = `p-2 ${cls}`;
+                    td.textContent = text;          // textContent: no HTML injection
+                    tr.appendChild(td);
+                });
+                const act = document.createElement('td');
+                act.className = 'p-2 text-right';
+                const btn = document.createElement('button');
+                btn.className = 'text-red-400 hover:underline';
+                btn.textContent = 'Remove';
+                btn.addEventListener('click', () => { customPids.splice(idx, 1); renderCustomPids(); });
+                act.appendChild(btn);
+                tr.appendChild(act);
+                tbody.appendChild(tr);
+            });
+        }
+
+        function addCustomPid() {
+            const header = document.getElementById('pid-header').value.trim().toUpperCase();
+            const pid = document.getElementById('pid-hex').value.trim().toUpperCase();
+            const formula = document.getElementById('pid-formula').value.trim();
+            const label = document.getElementById('pid-unit').value.trim();
+
+            if (!/^[0-9A-F]{3}$|^[0-9A-F]{8}$/.test(header)) return alert('Header must be 3 hex digits (11-bit CAN, e.g. 7E0) or 8 hex digits (29-bit).');
+            if (!/^([0-9A-F]{2}){2,4}$/.test(pid)) return alert('PID must be 2-4 whole hex bytes, e.g. 221155.');
+            // Only allow A-H byte variables, numbers, whitespace and + - * / ( ) .
+            if (!formula || !/^[A-H0-9+\-*/().\s]+$/.test(formula)) return alert('Formula may only use bytes A-H, numbers and + - * / ( ).');
+            try {
+                const test = new Function('A','B','C','D','E','F','G','H', `"use strict"; return (${formula});`)(1,2,3,4,5,6,7,8);
+                if (typeof test !== 'number' || !isFinite(test)) throw new Error('not numeric');
+            } catch (e) {
+                return alert('Formula is not a valid expression.');
+            }
+            if (!label) return alert('Please enter a description.');
+
+            customPids.push({ header, pid, formula, label });
+            renderCustomPids();
+            logTerminal(`[PID] Saved custom PID ${header}:${pid}`);
+        }
+
+        // ===================== EDIAG ELITE =====================
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+        const hx = n => n.toString(16).toUpperCase().padStart(2, '0');
+        // Common BLE UART services used by ELM327 clones (FFF0/FFE0 are the most common)
+        const BLE_SERVICES = [0xFFF0, 0xFFE0, 0x18F0, 0xFFE5, 0xFFB0, 0xAE00, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'];
+        const ELM = {
+            port: null, kind: null, writer: null, reader: null, bleDev: null, bleTx: null, buf: '', waiter: null, chain: Promise.resolve(), can: true,
+            async open(port) {
+                this.port = port; this.kind = 'serial';
+                const enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable); this.writer = enc.writable.getWriter();
+                const dec = new TextDecoderStream(); port.readable.pipeTo(dec.writable); this.reader = dec.readable.getReader();
+                this.pump();
+            },
+            async openBle() {
+                if (!navigator.bluetooth) throw new Error('Web Bluetooth is not available in this browser.');
+                const dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+                logTerminal('[BT] Selected: ' + (dev.name || 'unnamed device'));
+                dev.addEventListener('gattserverdisconnected', () => linkLost('Bluetooth adapter disconnected'));
+                const server = await dev.gatt.connect();
+                let rx = null, tx = null;
+                for (const svc of await server.getPrimaryServices()) {
+                    let chars = []; try { chars = await svc.getCharacteristics(); } catch (e) { continue; }
+                    const n = chars.find(c => c.properties.notify || c.properties.indicate);
+                    const w = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+                    if (n && w) { rx = n; tx = w; break; }
+                }
+                if (!rx) { try { dev.gatt.disconnect(); } catch (e) {} throw new Error('No serial-style BLE service found. If this is a Bluetooth Classic adapter, pair it in your OS settings and use USB Serial instead.'); }
+                const dec = new TextDecoder();
+                rx.addEventListener('characteristicvaluechanged', e => this.feed(dec.decode(e.target.value, { stream: true })));
+                await rx.startNotifications();
+                this.bleDev = dev; this.bleTx = tx; this.port = dev; this.kind = 'ble';
+            },
+            async pump() {
+                try { while (true) { const { value, done } = await this.reader.read(); if (done) break; this.feed(value); } } catch (e) { /* port closed */ }
+            },
+            feed(value) {
+                this.buf += value;
+                const i = this.buf.indexOf('>');
+                if (i >= 0 && this.waiter) { const out = this.buf.slice(0, i); this.buf = this.buf.slice(i + 1); const w = this.waiter; this.waiter = null; w(out); }
+            },
+            async tx(str) {
+                if (this.kind === 'ble') {
+                    const data = new TextEncoder().encode(str);
+                    for (let i = 0; i < data.length; i += 20) {               // BLE default MTU: 20-byte chunks
+                        const chunk = data.slice(i, i + 20);
+                        if (this.bleTx.properties.writeWithoutResponse) await this.bleTx.writeValueWithoutResponse(chunk); else await this.bleTx.writeValue(chunk);
+                    }
+                } else await this.writer.write(str);
+            },
+            send(cmd, ms = 5000) {
+                const run = () => new Promise(res => {
+                    const t = setTimeout(() => { this.waiter = null; res('TIMEOUT'); }, ms);
+                    this.waiter = o => { clearTimeout(t); res(o.replace(/\r/g, '\n').split('\n').map(l => l.trim()).filter(Boolean).join('\n')); };
+                    this.buf = '';
+                    this.tx(cmd + '\r').catch(() => { clearTimeout(t); this.waiter = null; res('TIMEOUT'); });
+                });
+                const p = this.chain.then(run); this.chain = p.catch(() => {}); return p;
+            },
+            async close() {
+                try {
+                    if (this.kind === 'ble') this.bleDev.gatt.disconnect();
+                    else if (this.port) { await this.reader.cancel(); await this.writer.close().catch(() => {}); await this.port.close(); }
+                } catch (e) {}
+                this.port = null; this.kind = null;
+            }
+        };
+
+        // Simulated ECU so every function runs the same parsing code without hardware
+        const MOCK_PID = { '04':'5A','05':'7B','06':'7F','07':'84','0B':'3E','0C':'1AF8','0D':'3C','0F':'4B','10':'0BB8','11':'40','14':'7AFF','15':'5A80','42':'3640','46':'1E','5C':'86' };
+        function mockElm(cmd) {
+            const c = cmd.replace(/\s/g, '').toUpperCase();
+            const asc = t => [...t].map(x => hx(x.charCodeAt(0))).join('');
+            const T = { ATDPN:'A6', ATRV:'13.8V', ATZ:'ELM327 v1.5 (simulated)', '0100':'4100BE3FB813', '0120':'412000000001', '0140':'414040000000',
+                '0101':'41018207E504', '03':'43020133 0420'.replace(' ',''), '07':'470101 71'.replace(' ',''), '0A':'4A00', '04':'44', '0801':'4801',
+                '0900':'490054400000', '0902':'490201'+asc('1G1YY25U965123456'), '0904':'490401'+asc('ECM-DEMO-0001-A1'), '0906':'4906010011AA22',
+                '0600':'4600C0000000', '0601':'46018 00B003E0000005A'.replace(' ',''), '0602':'46028 10B0020000000 50'.replace(' ','') };
+            if (T[c]) return T[c];
+            let m = c.match(/^01([0-9A-F]{2})$/); if (m && MOCK_PID[m[1]]) return '41' + m[1] + MOCK_PID[m[1]];
+            m = c.match(/^02([0-9A-F]{2})00$/);
+            if (m && m[1] === '02') return '4202000133';
+            if (m && MOCK_PID[m[1]]) return '42' + m[1] + '00' + MOCK_PID[m[1]];
+            if (c.startsWith('AT')) return 'OK';
+            return 'NO DATA';
+        }
+        async function obd(cmd, quiet) {
+            if (!quiet) logTerminal('> TX: ' + cmd);
+            let r;
+            if (ELM.port) r = await ELM.send(cmd); else { await sleep(120); r = mockElm(cmd); }
+            if (!quiet) logTerminal('< RX: ' + r.replace(/\n/g, ' | '));
+            return r;
+        }
+        const hexLines = raw => raw.split('\n').map(l => l.replace(/^\s*[0-9A-F]:/i, '').replace(/\s+/g, '').toUpperCase()).filter(l => l.length >= 2 && l.length % 2 === 0 && /^[0-9A-F]+$/.test(l));
+        const toBytes = h => (h.match(/../g) || []).map(x => parseInt(x, 16));
+        function bytesAfter(raw, prefix) { for (const l of hexLines(raw)) if (l.startsWith(prefix)) return toBytes(l.slice(prefix.length)); return null; }
+        const isNeg = raw => hexLines(raw).some(l => l.startsWith('7F')) || /NO DATA|UNABLE|ERROR|\?|TIMEOUT|STOPPED/.test(raw);
+        const ascii = h => toBytes(h).filter(x => x > 31 && x < 127).map(x => String.fromCharCode(x)).join('');
+
+        // Mode 01/02 PID decoders
+        const PIDS = {
+            '04':['Engine load','%',b=>b[0]*100/255], '05':['Coolant temp','°C',b=>b[0]-40], '06':['Short fuel trim B1','%',b=>b[0]/1.28-100],
+            '07':['Long fuel trim B1','%',b=>b[0]/1.28-100], '0B':['Intake MAP','kPa',b=>b[0]], '0C':['Engine speed','rpm',b=>(b[0]*256+b[1])/4],
+            '0D':['Vehicle speed','km/h',b=>b[0]], '0F':['Intake air temp','°C',b=>b[0]-40], '10':['MAF','g/s',b=>(b[0]*256+b[1])/100],
+            '11':['Throttle position','%',b=>b[0]*100/255], '23':['Fuel rail pressure','kPa',b=>(b[0]*256+b[1])*10],
+            '42':['Control module voltage','V',b=>(b[0]*256+b[1])/1000], '46':['Ambient temp','°C',b=>b[0]-40], '5C':['Oil temp','°C',b=>b[0]-40]
+        };
+        ['B1S1','B1S2','B1S3','B1S4','B2S1','B2S2','B2S3','B2S4'].forEach((n, i) => {
+            PIDS[hx(0x14 + i)] = ['O2 ' + n, '', b => b[0] / 200 + ' V' + (b[1] !== 0xFF ? ', trim ' + (b[1] * 100 / 128 - 100).toFixed(1) + ' %' : '')];
+        });
+        function fmtPid(pid, b) {
+            const d = PIDS[pid]; if (!d || !b || !b.length) return null;
+            const v = d[2](b); return `${d[0]}: ${typeof v === 'number' ? +v.toFixed(2) : v} ${d[1]}`.trim();
+        }
+
+        // DTC decode + offline lookup
+        const dtcCode = (b1, b2) => 'PCBU'[b1 >> 6] + ((b1 >> 4) & 3) + (b1 & 15).toString(16).toUpperCase() + hx(b2);
+        const DTC_DB = {
+            P0016:'Crankshaft/camshaft position correlation B1 sensor A', P0087:'Fuel rail pressure too low', P0100:'MAF circuit malfunction', P0101:'MAF range/performance',
+            P0102:'MAF circuit low', P0103:'MAF circuit high', P0106:'MAP range/performance', P0112:'Intake air temp circuit low', P0113:'Intake air temp circuit high',
+            P0117:'Coolant temp circuit low', P0118:'Coolant temp circuit high', P0128:'Coolant thermostat below regulating temperature', P0130:'O2 sensor circuit B1S1',
+            P0133:'O2 sensor slow response B1S1', P0134:'O2 sensor no activity B1S1', P0135:'O2 sensor heater circuit B1S1', P0141:'O2 sensor heater circuit B1S2',
+            P0171:'System too lean (Bank 1)', P0172:'System too rich (Bank 1)', P0174:'System too lean (Bank 2)', P0175:'System too rich (Bank 2)',
+            P0191:'Fuel rail pressure sensor range/performance', P0201:'Injector circuit cylinder 1', P0300:'Random/multiple cylinder misfire', P0301:'Cylinder 1 misfire',
+            P0302:'Cylinder 2 misfire', P0303:'Cylinder 3 misfire', P0304:'Cylinder 4 misfire', P0325:'Knock sensor 1 circuit B1', P0335:'Crankshaft position sensor A circuit',
+            P0340:'Camshaft position sensor A circuit B1', P0401:'EGR flow insufficient', P0402:'EGR flow excessive', P0420:'Catalyst efficiency below threshold (Bank 1)',
+            P0430:'Catalyst efficiency below threshold (Bank 2)', P0440:'EVAP system malfunction', P0442:'EVAP small leak detected', P0443:'EVAP purge valve circuit',
+            P0446:'EVAP vent control circuit', P0455:'EVAP large leak detected', P0456:'EVAP very small leak detected', P0500:'Vehicle speed sensor malfunction',
+            P0507:'Idle control system RPM higher than expected', P0562:'System voltage low', P0563:'System voltage high', P0606:'Control module processor fault',
+            P0700:'Transmission control system malfunction', P0715:'Turbine/input speed sensor circuit', P2002:'DPF efficiency below threshold B1', P2463:'DPF soot accumulation',
+            P2459:'DPF regeneration frequency', P2002:'DPF efficiency below threshold B1', U0100:'Lost communication with ECM/PCM', U0121:'Lost communication with ABS module',
+            C0035:'Left front wheel speed sensor circuit', B1000:'ECU internal malfunction (manufacturer-specific)'
+        };
+        function lookupDtc(c) {
+            c = c.toUpperCase();
+            if (DTC_DB[c]) return DTC_DB[c];
+            if (!/^[PCBU][0-3][0-9A-F]{3}$/.test(c)) return 'Invalid code format';
+            const sys = { P:'Powertrain', C:'Chassis', B:'Body', U:'Network' }[c[0]];
+            const kind = c[1] === '0' ? 'SAE generic' : c[1] === '1' ? 'manufacturer-specific' : c[1] === '2' ? 'SAE generic (extended)' : 'SAE/manufacturer';
+            let sub = '';
+            if (c[0] === 'P' && (c[1] === '0' || c[1] === '2')) sub = ({ '0':'fuel & air metering / aux emissions','1':'fuel & air metering','2':'fuel & air metering (injector circuit)','3':'ignition / misfire','4':'auxiliary emission controls','5':'vehicle speed / idle control','6':'computer & output circuits','7':'transmission','8':'transmission','9':'transmission' })[c[2]] || '';
+            return `${sys} code, ${kind}${sub ? ', ' + sub : ''} (not in offline database)`;
+        }
+
+        // ---- supported PIDs, live loop on real hardware ----
+        async function supportedPids() {
+            const out = []; let base = 0;
+            for (let i = 0; i < 8; i++) {
+                const p = hx(base), b = bytesAfter(await obd('01' + p, true), '41' + p);
+                if (!b || b.length < 4) break;
+                for (let k = 0; k < 32; k++) if (b[k >> 3] & (0x80 >> (k & 7))) out.push(hx(base + k + 1));
+                if (!(b[3] & 1)) break; base += 32;
+            }
+            return out;
+        }
+        let liveRun = false;
+        function applyPid(p, b) {
+            const t = telemetry;
+            if (p === '0C') t.rpm = Math.round((b[0] * 256 + b[1]) / 4);
+            else if (p === '0D') t.speed = b[0];
+            else if (p === '0B') t.boost = Math.max(0, +((b[0] - 101.3) / 100).toFixed(2));
+            else if (p === '05') t.coolant = b[0] - 40;
+            else if (p === '5C') t.oilTemp = b[0] - 40;
+            else if (p === '11') t.throttle = Math.round(b[0] * 100 / 255);
+            else if (p === '42') t.battery = (b[0] * 256 + b[1]) / 1000;
+            else if (p === '10') t.maf = (b[0] * 256 + b[1]) / 100;
+            else if (p === '23') t.fuelRail = Math.round((b[0] * 256 + b[1]) / 10);
+        }
+        async function startRealLoop() {
+            stopSimulationLoop(); liveRun = true;
+            const sup = await supportedPids();
+            const want = ['0C','0D','0B','05','5C','11','42','10','23'].filter(p => sup.includes(p));
+            logTerminal('[ELM] Live PIDs: ' + (want.join(' ') || 'none supported'));
+            while (liveRun && ELM.port) {
+                for (const p of want) {
+                    if (!liveRun) break;
+                    const b = bytesAfter(await obd('01' + p, true), '41' + p); if (b) applyPid(p, b);
+                }
+                const t = telemetry;
+                if (t.rpmMin === null || t.rpm < t.rpmMin) t.rpmMin = t.rpm;
+                t.rpmPeak = Math.max(t.rpmPeak, t.rpm); t.speedPeak = Math.max(t.speedPeak, t.speed); t.boostPeak = Math.max(t.boostPeak, t.boost);
+                updatePerformanceTimers(); pushTimeSeriesData();
+                if (isRecording && recordedFrames.length < MAX_RECORDED_FRAMES) { recordedFrames.push({ timestamp: new Date().toISOString(), ...t }); document.getElementById('rec-count').innerText = recordedFrames.length; }
+                updateGaugesUI(); renderCanvas(); updateDyno();
+                await sleep(30);
+            }
+        }
+        async function initElm(openFn, label) {
+            if (isSimulation) toggleSimulator();
+            setConnectionStatus('CONNECTING', 'Initialising ELM327...');
+            try {
+                await openFn();
+                logTerminal('[ELM] Link open: ' + label);
+                const z = await ELM.send('ATZ', 3000);
+                if (!/ELM|OK/i.test(z)) throw new Error('Adapter did not answer ATZ (' + z + ').' + (ELM.kind === 'serial' ? ' Try another baud rate.' : ' Move closer or reconnect.'));
+                logTerminal('[ELM] ' + z.replace(/\n/g, ' '));
+                for (const c of ['ATE0', 'ATL0', 'ATS0', 'ATH0', 'ATSP' + document.getElementById('ed-proto').value]) logTerminal(`[ELM] ${c} -> ${await ELM.send(c, 2000)}`);
+                const first = await ELM.send('0100', 15000);
+                const dp = (await ELM.send('ATDPN', 2000)).trim();
+                ELM.can = /[6-9]$/.test(dp);
+                document.getElementById('vehicle-protocol').innerText = 'Protocol: ' + dp + (ELM.can ? ' (CAN)' : '');
+                if (isNeg(first)) { logTerminal('[WARN] ECU did not answer 0100: ignition ON? Check protocol.'); }
+                isConnected = true; isSimulation = false;
+                setConnectionStatus('CONNECTED', 'ELM327 connected (' + (ELM.kind === 'ble' ? 'Bluetooth LE' : 'USB serial') + ')');
+                startRealLoop();
+            } catch (err) {
+                logTerminal('[ERROR] ' + err.message);
+                await ELM.close(); setConnectionStatus('DISCONNECTED', 'Disconnected');
+            }
+        }
+        function linkLost(msg) {
+            liveRun = false; ELM.port = null; ELM.kind = null; isConnected = false;
+            setConnectionStatus('DISCONNECTED', msg); logTerminal('[LINK] ' + msg);
+        }
+        if ('serial' in navigator) navigator.serial.addEventListener('disconnect', () => linkLost('USB adapter unplugged'));
+
+        // ---- EDIAG functions ----
+        async function readCodes(mode) {
+            const pre = hx(0x40 + parseInt(mode, 16)), raw = await obd(mode), out = [];
+            for (const l of hexLines(raw)) {
+                if (!l.startsWith(pre)) continue;
+                let b = toBytes(l.slice(2)); if (ELM.can) b = b.slice(1);
+                for (let i = 0; i + 1 < b.length; i += 2) { if (!b[i] && !b[i + 1]) continue; const c = dtcCode(b[i], b[i + 1]); out.push(`${c} — ${lookupDtc(c)}`); }
+            }
+            return out.length ? out : ['No codes reported' + (isNeg(raw) ? ` (${raw})` : '')];
+        }
+        async function infoHex(pid) {
+            const raw = await obd('09' + pid, true), pre = '49' + pid; let t = '';
+            for (const l of hexLines(raw)) t += l.startsWith(pre) ? l.slice(6) : l;
+            return t;
+        }
+        const EDF = {
+            codes: async () => {
+                const s = bytesAfter(await obd('0101', true), '4101');
+                const head = s ? [`MIL: ${s[0] & 0x80 ? 'ON' : 'OFF'}  ·  ${s[0] & 0x7F} stored code(s)`] : [];
+                return head.concat(await readCodes('03'));
+            },
+            pend: () => readCodes('07'),
+            perm: () => readCodes('0A'),
+            clear: async () => {
+                if (!confirm('Clear stored codes and freeze-frame data?\nThis also resets I/M readiness monitors.')) return ['Cancelled.'];
+                const r = await obd('04'); return hexLines(r).some(l => l.startsWith('44')) ? ['Codes cleared (Mode 04). Readiness monitors reset.'] : ['Clear failed: ' + r + '. Engine must usually be OFF with ignition ON.'];
+            },
+            ff: async () => {
+                const out = [], d = bytesAfter(await obd('020200', true), '420200');
+                out.push(d && (d[0] || d[1]) ? `Trigger DTC: ${dtcCode(d[0], d[1])} — ${lookupDtc(dtcCode(d[0], d[1]))}` : 'No freeze-frame stored.');
+                if (d && (d[0] || d[1])) for (const p of ['04','05','06','07','0B','0C','0D','0F','11']) { const l = fmtPid(p, bytesAfter(await obd('02' + p + '00', true), '42' + p + '00')); if (l) out.push(l); }
+                return out;
+            },
+            info: async () => {
+                const out = [], mask = await infoHex('00');
+                out.push('VIN: ' + (ascii(await infoHex('02')) || 'n/a'), 'Calibration ID: ' + (ascii(await infoHex('04')) || 'n/a'));
+                const cvn = await infoHex('06'); out.push('CVN: ' + (cvn ? cvn.match(/.{1,8}/g).join(' ') : 'n/a'));
+                out.push('Protocol: ' + (ELM.port ? (await obd('ATDPN', true)).trim() : 'simulated CAN'), 'Battery: ' + (await obd('ATRV', true)).trim());
+                if (!mask) out.push('(Mode 09 may not be supported on pre-2002 vehicles)');
+                return out;
+            },
+            pids: async () => { const s = await supportedPids(); return [`${s.length} Mode 01 PIDs supported:`, s.map(p => p + (PIDS[p] ? ' ' + PIDS[p][0] : '')).join(', ')]; },
+            o2: async () => {
+                const out = [];
+                for (let i = 0x14; i <= 0x1B; i++) { const p = hx(i), l = fmtPid(p, bytesAfter(await obd('01' + p, true), '41' + p)); if (l) out.push(l); }
+                return out.length ? out.concat('Component test limits: run "On-Board Monitor Test" (Mode 06).') : ['No O2 sensor PIDs answered (not supported or engine off).'];
+            },
+            smog: async () => {
+                const b = bytesAfter(await obd('0101', true), '4101'); if (!b || b.length < 4) return ['No response to Mode 01 PID 01.'];
+                const diesel = b[1] & 8, list = [];
+                [['Misfire', 0], ['Fuel System', 1], ['Comprehensive Components', 2]].forEach(([n, i]) => { if (b[1] & (1 << i)) list.push({ name: n, status: b[1] & (16 << i) ? 'NOT READY' : 'PASS' }); });
+                const names = diesel ? ['NMHC Catalyst','NOx/SCR','','Boost Pressure','','Exhaust Gas Sensor','DPF / PM Filter','EGR / VVT'] : ['Catalyst','Heated Catalyst','EVAP System','Secondary Air','A/C Refrigerant','O2 Sensor','O2 Sensor Heater','EGR / VVT'];
+                names.forEach((n, i) => { if (n && b[2] & (1 << i)) list.push({ name: n, status: b[3] & (1 << i) ? 'NOT READY' : 'PASS' }); });
+                renderIM(list);
+                const bad = list.filter(m => m.status !== 'PASS').length, mil = b[0] & 0x80;
+                return [`Engine type: ${diesel ? 'Compression (diesel)' : 'Spark (petrol)'}`, `MIL: ${mil ? 'ON' : 'OFF'} · ${b[0] & 0x7F} code(s)`]
+                    .concat(list.map(m => `${m.name}: ${m.status}`), [!mil && !bad ? 'Result: all supported monitors ready, MIL off.' : 'Result: NOT ready for inspection (MIL on or monitors incomplete).', 'I/M Readiness tab updated.']);
+            },
+            mon: async () => {
+                const mask = bytesAfter(await obd('0600', true), '4600'); if (!mask) return ['Mode 06 not supported (non-CAN vehicles report O2 tests via Mode 05).'];
+                const out = [];
+                for (let k = 0; k < 32; k++) if (mask[k >> 3] & (0x80 >> (k & 7))) {
+                    const mid = hx(k + 1); if (k + 1 > 16 && out.length > 40) break;
+                    for (const l of hexLines(await obd('06' + mid, true))) if (l.startsWith('46' + mid)) {
+                        const b = toBytes(l.slice(4));
+                        for (let i = 0; i + 7 < b.length; i += 8) {
+                            const v = b[i + 2] * 256 + b[i + 3], mn = b[i + 4] * 256 + b[i + 5], mx = b[i + 6] * 256 + b[i + 7];
+                            out.push(`MID ${mid} TID ${hx(b[i])}: ${v}  [min ${mn} / max ${mx}]  ${v >= mn && v <= mx ? 'PASS' : 'FAIL'}`);
+                        }
+                    }
+                }
+                return out.length ? out.concat('Values are raw (UAS scaling not applied).') : ['No Mode 06 records returned.'];
+            },
+            evap: async () => {
+                if (!confirm('Start EVAP leak test (Mode 08)?\nVehicle must be stationary, engine running, fuel level 15-85%.')) return ['Cancelled.'];
+                const r = await obd('0801');
+                return hexLines(r).some(l => l.startsWith('4801')) ? ['EVAP test command accepted. Run Mode 06 afterwards to read the result.'] : ['ECU rejected Mode 08 (' + r + '). Most vehicles do not support bidirectional EVAP tests via generic OBD-II.'];
+            }
+        };
+        const ED_TILES = [['codes','Read Codes','Mode 03','shield-alert'],['clear','Clear Codes','Mode 04','trash-2'],['evap','EVAP System Test','Mode 08','wind'],['ff','Freeze Frame','Mode 02','snowflake'],
+            ['info','Vehicle Information','Mode 09','car'],['live','Live Data Stream','Mode 01','activity'],['o2','O2 Sensor Monitor','Mode 01 / 05','radio'],['lookup','DTC Lookup','Offline DB','search'],
+            ['smog','Smog Check','I/M readiness','leaf'],['mon','On-Board Monitor Test','Mode 06','binary'],['pend','Pending Codes','Mode 07','clock'],['perm','Permanent Codes','Mode 0A','lock'],['pids','Supported PIDs','Mode 01 PID 00','list']];
+        const TILE_CLS = 'bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-cyan-500/50 rounded-xl p-3 text-left transition font-mono';
+        let edBusy = false, edHistory = [];
+
+        function edShow(title, lines) {
+            document.getElementById('ed-out-title').textContent = title;
+            const box = document.getElementById('ed-out'); box.innerHTML = '';
+            lines.forEach(t => {
+                const d = document.createElement('div'); d.textContent = t;
+                if (/FAIL|NOT ready|NOT READY|failed|rejected/i.test(t)) d.className = 'text-amber-400';
+                else if (/PASS|cleared|accepted|OFF  ·/.test(t)) d.className = 'text-emerald-400';
+                box.appendChild(d);
+            });
+        }
+        function edHist(name, lines) {
+            edHistory.unshift({ t: new Date().toLocaleString(), name, lines, sim: !ELM.port }); edHistory = edHistory.slice(0, 50);
+            try { localStorage.setItem('edHistory', JSON.stringify(edHistory)); } catch (e) {}
+            renderHistory();
+        }
+        function renderHistory() {
+            const box = document.getElementById('ed-history'); box.innerHTML = '';
+            if (!edHistory.length) { box.innerHTML = '<div class="py-2 text-slate-500">No history yet.</div>'; return; }
+            edHistory.forEach(h => {
+                const b = document.createElement('button'); b.className = 'w-full text-left py-2 hover:bg-slate-800/50 flex justify-between gap-3';
+                const a = document.createElement('span'); a.textContent = h.name + (h.sim ? ' (simulated)' : ''); const c = document.createElement('span'); c.className = 'text-slate-500'; c.textContent = h.t;
+                b.append(a, c); b.addEventListener('click', () => edShow(h.name + ' — ' + h.t, h.lines)); box.appendChild(b);
+            });
+        }
+        function exportReport() {
+            if (!edHistory.length) return alert('Run at least one function first.');
+            const txt = ['EDIAG ELITE DIAGNOSTIC REPORT', 'Generated: ' + new Date().toLocaleString(), ''].concat(...edHistory.map(h => [`== ${h.name} · ${h.t}${h.sim ? ' · SIMULATED' : ''}`, ...h.lines, ''])).join('\n');
+            const url = URL.createObjectURL(new Blob([txt], { type: 'text/plain;charset=utf-8' }));
+            const a = document.createElement('a'); a.href = url; a.download = `EDIAG_Report_${Date.now()}.txt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }
+        function renderIM(list) {
+            const grid = document.getElementById('im-grid'); grid.innerHTML = '';
+            list.forEach(m => {
+                const row = document.createElement('div'); row.className = 'bg-slate-950 p-4 rounded-xl border border-slate-800 flex justify-between items-center font-mono text-xs';
+                const n = document.createElement('span'); n.className = 'text-slate-300 font-bold'; n.textContent = m.name;
+                const s = document.createElement('span'); s.textContent = m.status;
+                s.className = 'px-2.5 py-1 rounded border font-bold ' + (m.status === 'PASS' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' : 'bg-amber-500/10 text-amber-400 border-amber-500/30');
+                row.append(n, s); grid.appendChild(row);
+            });
+        }
+        async function edRun(id) {
+            const t = ED_TILES.find(x => x[0] === id);
+            if (id === 'lookup') { document.getElementById('ed-dtc-q').focus(); return; }
+            if (id === 'live') { if (requireLink('Live data')) document.getElementById('tab-telemetry-btn').click(); return; }
+            if (edBusy || !requireLink(t[1])) return;
+            edBusy = true; edShow(t[1], ['Working…']);
+            try { const lines = await EDF[id](); edShow(t[1], lines); edHist(t[1], lines); }
+            catch (e) { edShow(t[1], ['Error: ' + e.message]); }
+            edBusy = false;
+        }
+        function dtcLookupUI() {
+            const c = document.getElementById('ed-dtc-q').value.trim().toUpperCase();
+            const lines = [c ? `${c} — ${lookupDtc(c)}` : 'Enter a code such as P0420.']; edShow('DTC Lookup', lines); if (c) edHist('DTC Lookup', lines);
+        }
+        function updateEdiagBanner() {
+            const el = document.getElementById('ed-mode-banner'); if (!el) return;
+            el.textContent = ELM.port ? 'LIVE: talking to the vehicle through the ELM327 adapter (' + (ELM.kind === 'ble' ? 'Bluetooth LE' : 'USB serial') + ').' : isConnected ? 'SIMULATED ECU: nothing is sent to a vehicle.' : 'Not connected. Enable the simulator or connect a USB serial ELM327.';
+            el.className = 'text-[11px] font-mono ' + (ELM.port ? 'text-emerald-400' : 'text-amber-400');
+        }
+
+        // ---- 15 maintenance functions ----
+        const MAINT = [
+            ['oil','Oil Reset','droplet','Ignition ON, engine OFF. Oil and filter already changed.'],
+            ['immo','IMMO Reset','key-round','Only for a vehicle you own or are authorised to service. Follow the manufacturer security-access procedure.'],
+            ['sas','SAS Reset','compass','Level ground, wheels straight ahead, ignition ON, engine OFF.'],
+            ['inj','Injector Reset','syringe','Engine OFF, ignition ON. New injector correction codes at hand.'],
+            ['tpms','TPMS Reset','circle-dot','Tyres inflated to the placard pressure; ignition ON.'],
+            ['bms','BMS Reset','battery-charging','New battery fitted; record its Ah rating and type; ignition ON, loads OFF.'],
+            ['abs','ABS Bleeding','droplets','Reservoir topped up, battery above 12.4 V, wheels clear, follow bleed order.'],
+            ['thr','Throttle Match','gauge','Engine warm, all loads OFF, ignition ON, engine OFF.'],
+            ['dpf','DPF Regeneration','flame','Opens the DPF regeneration module (stationary, outdoors, fuel above 1/4).'],
+            ['sus','SUS Reset','arrow-up-down','Level ground, vehicle unloaded, ignition ON.'],
+            ['afs','AFS Reset','lightbulb','Vehicle level, tyres at correct pressure, lights OFF, ignition ON.'],
+            ['gbx','Gearbox Learn','cog','Transmission at operating temperature, engine idling in Park, battery stable.'],
+            ['sun','Sunroof Initialisation','sun','Roof clear of obstructions; ignition ON.'],
+            ['egr','E-G-R Adaption','recycle','Engine at operating temperature, idling, all loads OFF.'],
+            ['brk','Brake Reset','disc','Vehicle stationary, ignition ON, engine OFF, wheels chocked.']
+        ];
+        let mtCur = null;
+        const mtKey = id => 'edSeq:' + id;
+        function mtLog(t) { const d = document.createElement('div'); d.textContent = t; const b = document.getElementById('mt-log'); b.appendChild(d); b.scrollTop = b.scrollHeight; }
+        function openMaint(id) {
+            if (id === 'dpf') { document.getElementById('tab-dpf-btn').click(); return; }
+            mtCur = MAINT.find(m => m[0] === id);
+            document.getElementById('mt-title').textContent = mtCur[1];
+            document.getElementById('mt-pre').textContent = 'Preconditions: ' + mtCur[3];
+            let saved = ''; try { saved = localStorage.getItem(mtKey(id)) || ''; } catch (e) {}
+            document.getElementById('mt-seq').value = saved;
+            document.getElementById('mt-ok').checked = false; document.getElementById('mt-log').innerHTML = '';
+            document.getElementById('modal-maint').classList.remove('hidden');
+        }
+        async function runMaint() {
+            if (!mtCur || !document.getElementById('mt-ok').checked) { alert('Confirm the preconditions first.'); return; }
+            if (!requireLink(mtCur[1])) return;
+            const log = document.getElementById('mt-log'); log.innerHTML = '';
+            const lines = document.getElementById('mt-seq').value.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+            const btn = document.getElementById('mt-run'); btn.disabled = true;
+            if (!ELM.port) {
+                mtLog('SIMULATION — no data is sent to any vehicle.');
+                for (const st of ['Checking battery voltage','Opening diagnostic session','Sending routine','Verifying result']) { mtLog('… ' + st); await sleep(350); }
+                mtLog('✔ ' + mtCur[1] + ' completed (simulated).');
+                edHist(mtCur[1], [mtCur[1] + ' dry run completed (simulated).']);
+            } else if (!lines.length) {
+                mtLog('No procedure configured. Enter the verified command sequence for this vehicle from its service documentation, then Run.');
+            } else if (confirm(`Send ${lines.length} command(s) to the vehicle for "${mtCur[1]}"?`)) {
+                let ok = true;
+                for (const c of lines) { const r = await obd(c); mtLog(`> ${c}\n< ${r}`); if (isNeg(r)) { mtLog('✖ Stopped: negative or no response.'); ok = false; break; } }
+                if (ok) mtLog('✔ Sequence finished: all commands accepted.');
+                edHist(mtCur[1], [ok ? 'Sequence completed.' : 'Sequence aborted on error.', ...lines]);
+            }
+            btn.disabled = false;
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            const og = document.getElementById('ed-obd-grid'), mg = document.getElementById('ed-maint-grid');
+            const tile = (cls, icon, a, b, fn) => { const x = document.createElement('button'); x.className = cls;
+                x.innerHTML = `<i data-lucide="${icon}" class="w-5 h-5 text-cyan-400 mb-1"></i><div class="text-xs font-bold text-slate-200"></div><div class="text-[10px] text-slate-500"></div>`;
+                x.children[1].textContent = a; x.children[2].textContent = b; x.addEventListener('click', fn); return x; };
+            ED_TILES.forEach(t => og.appendChild(tile(TILE_CLS, t[3], t[1], t[2], () => edRun(t[0]))));
+            MAINT.forEach(m => mg.appendChild(tile(TILE_CLS, m[2], m[1], 'Service function', () => openMaint(m[0]))));
+            refreshIcons(); updateEdiagBanner();
+            try { edHistory = JSON.parse(localStorage.getItem('edHistory') || '[]'); } catch (e) { edHistory = []; }
+            renderHistory();
+            document.getElementById('ed-dtc-go').addEventListener('click', dtcLookupUI);
+            document.getElementById('ed-dtc-q').addEventListener('keydown', e => { if (e.key === 'Enter') dtcLookupUI(); });
+            document.getElementById('ed-report-btn').addEventListener('click', exportReport);
+            document.getElementById('ed-hist-clear').addEventListener('click', () => { edHistory = []; try { localStorage.removeItem('edHistory'); } catch (e) {} renderHistory(); });
+            document.getElementById('ed-proto').addEventListener('change', async e => {
+                const v = e.target.value;
+                if (ELM.port) { const r = await ELM.send('ATSP' + v, 2000); logTerminal(`[ELM] ATSP${v} -> ${r}`); ELM.can = v === '0' ? ELM.can : +v >= 6; }
+                else ELM.can = +v === 0 || +v >= 6;
+                document.getElementById('vehicle-protocol').innerText = 'Protocol: ' + e.target.selectedOptions[0].textContent.replace(/\s*·\s*/, ' – ');
+            });
+            document.getElementById('mt-close').addEventListener('click', () => document.getElementById('modal-maint').classList.add('hidden'));
+            document.getElementById('mt-run').addEventListener('click', runMaint);
+            document.getElementById('mt-save').addEventListener('click', () => { try { localStorage.setItem(mtKey(mtCur[0]), document.getElementById('mt-seq').value); mtLog('Sequence saved in this browser.'); } catch (e) { mtLog('Could not save (storage unavailable).'); } });
+        });
     </script>
 </body>
 </html>
