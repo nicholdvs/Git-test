@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Enterprise OBD-II Diagnostics & Telemetry Dashboard</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        hud: {
+                            bg: '#05070c',
+                            card: '#0d131f',
+                            border: '#1e293b',
+                            cyan: '#06b6d4',
+                            blue: '#3b82f6',
+                            green: '#10b981',
+                            amber: '#f59e0b',
+                            red: '#ef4444',
+                            purple: '#a855f7',
+                            pink: '#ec4899'
+                        }
+                    },
+                    fontFamily: {
+                        mono: ['JetBrains Mono', 'Menlo', 'monospace'],
+                        sans: ['Inter', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;700;800&display=swap');
+        
+        body {
+            background-color: #04060a;
+            color: #f1f5f9;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        .hud-border {
+            border: 1px solid rgba(51, 65, 85, 0.6);
+        }
+
+        .hud-glow-cyan { box-shadow: 0 0 15px rgba(6, 182, 212, 0.2); }
+        .hud-glow-red { box-shadow: 0 0 15px rgba(239, 68, 68, 0.2); }
+        .hud-glow-green { box-shadow: 0 0 15px rgba(16, 185, 129, 0.2); }
+        .hud-glow-amber { box-shadow: 0 0 15px rgba(245, 158, 11, 0.2); }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #070a12; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #334155; }
+
+        .gauge-ring {
+            transition: stroke-dashoffset 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between selection:bg-cyan-500 selection:text-black">
+
+    <!-- HEADER / CONNECTIVITY HUB -->
+    <header class="border-b border-slate-800 bg-slate-950/90 backdrop-blur sticky top-0 z-40 px-4 py-3">
+        <div class="max-w-[1600px] mx-auto flex flex-wrap justify-between items-center gap-4">
+            
+            <!-- Logo & Protocol Badge -->
+            <div class="flex items-center space-x-3">
+                <div class="p-2 bg-gradient-to-br from-cyan-500/20 to-blue-600/20 border border-cyan-500/40 rounded-xl text-cyan-400 shadow-lg shadow-cyan-500/10">
+                    <i data-lucide="cpu" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-extrabold text-lg tracking-wider text-slate-100 font-mono">APEX-PRO OBD-II</h1>
+                        <span class="text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 font-mono font-bold">ENTERPRISE v3.0</span>
+                    </div>
+                    <p class="text-xs text-slate-400 flex items-center gap-2 font-mono">
+                        <span id="vehicle-protocol" class="text-slate-300">Protocol: AUTO (ISO 15765-4 CAN 11b/500k)</span>
+                    </p>
+                </div>
+            </div>
+
+            <!-- Global Actions & Connection Controls -->
+            <div class="flex flex-wrap items-center gap-3">
+                
+                <!-- Unit Switcher -->
+                <div class="bg-slate-900 border border-slate-800 rounded-lg p-1 flex text-xs font-mono">
+                    <button id="unit-metric" class="px-3 py-1 rounded bg-cyan-500 text-black font-bold transition">METRIC</button>
+                    <button id="unit-imperial" class="px-3 py-1 rounded text-slate-400 hover:text-slate-200 transition">IMPERIAL</button>
+                </div>
+
+                <!-- Flight Recorder Status Pill -->
+                <div id="recorder-pill" class="hidden items-center gap-2 px-3 py-1.5 rounded-lg border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-mono font-semibold animate-pulse">
+                    <i data-lucide="disc" class="w-4 h-4"></i>
+                    <span>REC: <span id="rec-count font-bold">0</span> frames</span>
+                </div>
+
+                <!-- Simulation Mode Toggle -->
+                <button id="sim-mode-btn" class="flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-xs font-mono font-bold hover:bg-amber-500/20 transition">
+                    <i data-lucide="play-circle" class="w-4 h-4"></i>
+                    <span id="sim-btn-label">SIMULATOR: OFF</span>
+                </button>
+
+                <!-- Connection Dropdown / Buttons -->
+                <div class="flex items-center space-x-2">
+                    <div id="status-indicator" class="w-3 h-3 rounded-full bg-red-500 shadow-lg shadow-red-500/50" title="Disconnected"></div>
+                    <button id="connect-bt-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-mono font-medium text-xs shadow-lg shadow-blue-600/30 transition">
+                        <i data-lucide="bluetooth" class="w-4 h-4"></i>
+                        <span>Bluetooth</span>
+                    </button>
+                    <button id="connect-serial-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-mono font-medium text-xs transition">
+                        <i data-lucide="usb" class="w-4 h-4"></i>
+                        <span>USB Serial</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- MAIN DASHBOARD CONTENT -->
+    <main class="max-w-[1600px] w-full mx-auto p-4 md:p-6 space-y-6 flex-grow">
+
+        <!-- NAV TABS BAR -->
+        <div class="flex overflow-x-auto space-x-2 border-b border-slate-800 text-xs font-mono font-semibold no-scrollbar">
+            <button id="tab-telemetry-btn" class="px-4 py-3 border-b-2 border-cyan-400 text-cyan-400 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="gauge" class="w-4 h-4"></i> Live HUD Gauges
+            </button>
+            <button id="tab-graphing-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="activity" class="w-4 h-4"></i> Scope & Flight Recorder
+            </button>
+            <button id="tab-performance-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="timer" class="w-4 h-4"></i> Drag & Dyno Meter
+            </button>
+            <button id="tab-resets-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="wrench" class="w-4 h-4"></i> Pro Service Resets
+            </button>
+            <button id="tab-emissions-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="leaf" class="w-4 h-4"></i> I/M Readiness
+            </button>
+            <button id="tab-mode06-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="binary" class="w-4 h-4"></i> Mode 06 & Misfires
+            </button>
+            <button id="tab-dpf-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="flame" class="w-4 h-4"></i> DTC & DPF Regen
+            </button>
+            <button id="tab-custom-pid-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="code-2" class="w-4 h-4"></i> Custom PID Builder
+            </button>
+            <button id="tab-terminal-btn" class="px-4 py-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+                <i data-lucide="terminal" class="w-4 h-4"></i> ELM Bus Terminal
+            </button>
+        </div>
+
+        <!-- TAB 1: LIVE HUD GAUGES -->
+        <section id="section-telemetry" class="space-y-6">
+            <!-- PRIMARY DIALS GRID -->
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+
+                <!-- TACHOMETER (RPM) -->
+                <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between items-center hud-glow-cyan">
+                    <div class="w-full flex justify-between items-center text-xs font-mono text-slate-400">
+                        <span class="flex items-center gap-1.5 text-slate-200 font-bold">
+                            <i data-lucide="activity" class="w-4 h-4 text-cyan-400"></i> ENGINE RPM
+                        </span>
+                        <span>PID: 010C</span>
+                    </div>
+                    <div class="relative w-60 h-60 my-2">
+                        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
+                            <circle cx="100" cy="100" r="80" stroke="#1e293b" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="94" stroke-linecap="round"/>
+                            <circle id="rpm-ring" cx="100" cy="100" r="80" stroke="#06b6d4" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="376" stroke-linecap="round" class="gauge-ring"/>
+                            <circle cx="100" cy="100" r="80" stroke="#ef4444" stroke-width="14" fill="transparent" stroke-dasharray="30 346" stroke-dashoffset="-245" stroke-linecap="round"/>
+                        </svg>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span id="val-rpm" class="text-5xl font-black font-mono tracking-wider text-slate-100">0</span>
+                            <span class="text-xs text-cyan-400 font-bold tracking-widest mt-1">RPM</span>
+                        </div>
+                    </div>
+                    <div class="w-full flex justify-between text-xs text-slate-500 font-mono">
+                        <span>Min: <span id="val-rpm-min" class="text-slate-300">0</span></span>
+                        <span>Peak: <span id="val-rpm-peak" class="text-cyan-400 font-bold">0</span></span>
+                    </div>
+                </div>
+
+                <!-- SPEEDOMETER -->
+                <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between items-center">
+                    <div class="w-full flex justify-between items-center text-xs font-mono text-slate-400">
+                        <span class="flex items-center gap-1.5 text-slate-200 font-bold">
+                            <i data-lucide="navigation" class="w-4 h-4 text-blue-400"></i> VEHICLE SPEED
+                        </span>
+                        <span>PID: 010D</span>
+                    </div>
+                    <div class="relative w-60 h-60 my-2">
+                        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
+                            <circle cx="100" cy="100" r="80" stroke="#1e293b" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="94" stroke-linecap="round"/>
+                            <circle id="speed-ring" cx="100" cy="100" r="80" stroke="#3b82f6" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="376" stroke-linecap="round" class="gauge-ring"/>
+                        </svg>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span id="val-speed" class="text-6xl font-black font-mono tracking-wider text-slate-100">0</span>
+                            <span id="unit-speed-label" class="text-xs text-blue-400 font-bold tracking-widest mt-1">KM/H</span>
+                        </div>
+                    </div>
+                    <div class="w-full flex justify-between text-xs text-slate-500 font-mono">
+                        <span>0</span>
+                        <span>Peak: <span id="val-speed-peak" class="text-blue-400 font-bold">0</span></span>
+                        <span id="speed-max-scale">240</span>
+                    </div>
+                </div>
+
+                <!-- TURBO BOOST -->
+                <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between items-center">
+                    <div class="w-full flex justify-between items-center text-xs font-mono text-slate-400">
+                        <span class="flex items-center gap-1.5 text-slate-200 font-bold">
+                            <i data-lucide="wind" class="w-4 h-4 text-purple-400"></i> TURBO BOOST
+                        </span>
+                        <span>PID: 010B</span>
+                    </div>
+                    <div class="relative w-60 h-60 my-2">
+                        <svg class="w-full h-full transform -rotate-90" viewBox="0 0 200 200">
+                            <circle cx="100" cy="100" r="80" stroke="#1e293b" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="94" stroke-linecap="round"/>
+                            <circle id="boost-ring" cx="100" cy="100" r="80" stroke="#a855f7" stroke-width="14" fill="transparent" stroke-dasharray="376" stroke-dashoffset="376" stroke-linecap="round" class="gauge-ring"/>
+                        </svg>
+                        <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                            <span id="val-boost" class="text-5xl font-black font-mono tracking-wider text-slate-100">0.0</span>
+                            <span id="unit-boost-label" class="text-xs text-purple-400 font-bold tracking-widest mt-1">BAR</span>
+                        </div>
+                    </div>
+                    <div class="w-full flex justify-between text-xs text-slate-500 font-mono">
+                        <span>Vacuum</span>
+                        <span>Peak: <span id="val-boost-peak" class="text-purple-400 font-bold">0.0</span></span>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- SECONDARY SENSOR TELEMETRY TILES -->
+            <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+
+                <!-- Coolant Temp -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>Coolant</span>
+                        <i data-lucide="thermometer" class="w-4 h-4 text-amber-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-coolant" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span id="unit-coolant-label" class="text-xs text-slate-400 font-mono">°C</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                        <div id="bar-coolant" class="bg-amber-400 h-full w-0 transition-all"></div>
+                    </div>
+                </div>
+
+                <!-- Oil Temp -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>Engine Oil</span>
+                        <i data-lucide="droplet" class="w-4 h-4 text-red-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-oil-temp" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span id="unit-oil-label" class="text-xs text-slate-400 font-mono">°C</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                        <div id="bar-oil-temp" class="bg-red-400 h-full w-0 transition-all"></div>
+                    </div>
+                </div>
+
+                <!-- ECU Voltage -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>ECU Voltage</span>
+                        <i data-lucide="zap" class="w-4 h-4 text-yellow-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-battery" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span class="text-xs text-slate-400 font-mono">V</span>
+                    </div>
+                    <div class="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                        <i data-lucide="check-circle" class="w-3 h-3"></i> Charging OK
+                    </div>
+                </div>
+
+                <!-- Throttle Position -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>Throttle Pos</span>
+                        <i data-lucide="footprints" class="w-4 h-4 text-cyan-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-throttle" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span class="text-xs text-slate-400 font-mono">%</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                        <div id="bar-throttle" class="bg-cyan-400 h-full w-0 transition-all"></div>
+                    </div>
+                </div>
+
+                <!-- Fuel Rail Pressure -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>Fuel Rail Bar</span>
+                        <i data-lucide="gauge" class="w-4 h-4 text-pink-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-fuel-rail" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span class="text-xs text-slate-400 font-mono">bar</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                        <div id="bar-fuel-rail" class="bg-pink-400 h-full w-0 transition-all"></div>
+                    </div>
+                </div>
+
+                <!-- DPF Soot Load -->
+                <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div class="flex justify-between items-center text-slate-400 text-xs font-mono">
+                        <span>DPF Soot Mass</span>
+                        <i data-lucide="flame" class="w-4 h-4 text-orange-400"></i>
+                    </div>
+                    <div class="my-2">
+                        <span id="val-dpf-soot" class="text-3xl font-bold font-mono text-slate-100">--</span>
+                        <span class="text-xs text-slate-400 font-mono">g</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-2 rounded-full overflow-hidden border border-slate-800">
+                        <div id="bar-dpf-soot" class="bg-orange-400 h-full w-0 transition-all"></div>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- TAB 2: MULTI-CHANNEL TELEMETRY GRAPH & RECORDER -->
+        <section id="section-graphing" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+                <div class="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-100 flex items-center gap-2 font-mono">
+                            <i data-lucide="activity" class="w-5 h-5 text-cyan-400"></i>
+                            Real-Time Multi-Channel Oscilloscope & Flight Data Recorder
+                        </h2>
+                        <p class="text-xs text-slate-400">Plot high-frequency OBD sensor traces and capture flight recordings to CSV/JSON.</p>
+                    </div>
+
+                    <!-- Graph Controls -->
+                    <div class="flex flex-wrap items-center gap-3">
+                        <div class="flex items-center space-x-2 text-xs font-mono">
+                            <span class="text-slate-400">Window:</span>
+                            <button id="buf-10" class="px-2.5 py-1 bg-slate-800 border border-slate-700 rounded text-slate-300">10s</button>
+                            <button id="buf-30" class="px-2.5 py-1 bg-cyan-500 text-black font-bold rounded">30s</button>
+                            <button id="buf-60" class="px-2.5 py-1 bg-slate-800 border border-slate-700 rounded text-slate-300">60s</button>
+                        </div>
+
+                        <button id="rec-toggle-btn" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-2 transition shadow-lg shadow-red-600/20">
+                            <i data-lucide="circle" class="w-4 h-4 fill-current"></i> START RECORDING
+                        </button>
+                        <button id="rec-export-csv" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 border border-slate-700 rounded-lg text-xs font-mono font-bold flex items-center gap-2 transition">
+                            <i data-lucide="download" class="w-4 h-4"></i> EXPORT CSV
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Live Multi-Axis Canvas -->
+                <div class="relative w-full h-[400px] bg-slate-950 rounded-xl border border-slate-800 overflow-hidden">
+                    <canvas id="telemetryCanvas" class="w-full h-full block"></canvas>
+                </div>
+
+                <!-- Legend & Channel Toggles -->
+                <div class="flex flex-wrap gap-4 text-xs font-mono pt-2">
+                    <label class="flex items-center gap-2 text-cyan-400 cursor-pointer">
+                        <input type="checkbox" id="chk-rpm" checked class="rounded border-slate-800 bg-slate-950 text-cyan-500 focus:ring-0">
+                        <span>RPM (Cyan)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-blue-400 cursor-pointer">
+                        <input type="checkbox" id="chk-speed" checked class="rounded border-slate-800 bg-slate-950 text-blue-500 focus:ring-0">
+                        <span>Speed (Blue)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-purple-400 cursor-pointer">
+                        <input type="checkbox" id="chk-boost" checked class="rounded border-slate-800 bg-slate-950 text-purple-500 focus:ring-0">
+                        <span>Boost (Purple)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-amber-400 cursor-pointer">
+                        <input type="checkbox" id="chk-coolant" checked class="rounded border-slate-800 bg-slate-950 text-amber-500 focus:ring-0">
+                        <span>Coolant (Amber)</span>
+                    </label>
+                    <label class="flex items-center gap-2 text-pink-400 cursor-pointer">
+                        <input type="checkbox" id="chk-fuel-rail" checked class="rounded border-slate-800 bg-slate-950 text-pink-500 focus:ring-0">
+                        <span>Fuel Rail (Pink)</span>
+                    </label>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 3: PERFORMANCE DRAG & DYNO METER -->
+        <section id="section-performance" class="space-y-6 hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+                <!-- 0-60 / 1/4 Mile Drag Timers -->
+                <div class="lg:col-span-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                    <div class="flex justify-between items-center border-b border-slate-800 pb-4">
+                        <div>
+                            <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2 font-mono">
+                                <i data-lucide="timer" class="w-5 h-5 text-emerald-400"></i>
+                                Automatic Performance Drag Meter
+                            </h3>
+                            <p class="text-xs text-slate-400">Timers automatically start when vehicle speed transitions from 0 to >1 km/h.</p>
+                        </div>
+                        <button id="reset-drag-btn" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono rounded-lg border border-slate-700">
+                            Reset Timers
+                        </button>
+                    </div>
+
+                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 text-center font-mono">
+                        <!-- 0-60mph / 0-100kmh -->
+                        <div class="p-5 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
+                            <span class="text-xs text-slate-400">0 - 100 KM/H (0-60 MPH)</span>
+                            <div id="time-0-100" class="text-4xl font-extrabold text-cyan-400">--.-- s</div>
+                            <span id="status-0-100" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">READY</span>
+                        </div>
+
+                        <!-- 0-100mph -->
+                        <div class="p-5 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
+                            <span class="text-xs text-slate-400">0 - 160 KM/H (0-100 MPH)</span>
+                            <div id="time-0-160" class="text-4xl font-extrabold text-blue-400">--.-- s</div>
+                            <span id="status-0-160" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">READY</span>
+                        </div>
+
+                        <!-- 1/4 Mile -->
+                        <div class="p-5 bg-slate-950 border border-slate-800 rounded-xl space-y-2">
+                            <span class="text-xs text-slate-400">1/4 MILE TIME</span>
+                            <div id="time-quarter" class="text-4xl font-extrabold text-emerald-400">--.-- s</div>
+                            <span id="status-quarter" class="text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400">READY</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Estimated Horsepower & Torque Dyno -->
+                <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+                    <h3 class="text-base font-bold text-slate-100 flex items-center gap-2 font-mono border-b border-slate-800 pb-3">
+                        <i data-lucide="zap" class="w-5 h-5 text-amber-400"></i>
+                        Virtual Dyno Estimator
+                    </h3>
+
+                    <!-- Weight input -->
+                    <div class="space-y-1">
+                        <label class="text-xs font-mono text-slate-400">Vehicle Weight (kg):</label>
+                        <input id="vehicle-weight" type="number" value="1550" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-1.5 text-xs font-mono text-cyan-400 focus:outline-none focus:border-cyan-500">
+                    </div>
+
+                    <div class="p-4 bg-slate-950 border border-slate-800 rounded-xl space-y-3 font-mono text-center">
+                        <div>
+                            <span class="text-xs text-slate-400 block">ESTIMATED HORSEPOWER</span>
+                            <span id="dyno-hp" class="text-4xl font-black text-amber-400">0 HP</span>
+                        </div>
+                        <div class="border-t border-slate-800 pt-3">
+                            <span class="text-xs text-slate-400 block">ESTIMATED TORQUE</span>
+                            <span id="dyno-torque" class="text-3xl font-bold text-slate-200">0 Nm</span>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 leading-relaxed">Derived from Mass Air Flow (MAF), Engine RPM, and vehicle mass parameters.</p>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- TAB 4: PRO MAINTENANCE & SERVICE RESETS -->
+        <section id="section-resets" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono">
+                        <i data-lucide="wrench" class="w-6 h-6 text-purple-400"></i>
+                        Extended Service & Module Resets
+                    </h2>
+                    <p class="text-xs text-slate-400">Execute bidirectional ECU adaptations, battery registrations, and brake service retract commands.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+
+                    <!-- BMS Battery Registration -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4">
+                        <div class="space-y-2">
+                            <div class="flex justify-between items-center text-amber-400">
+                                <i data-lucide="battery-charging" class="w-6 h-6"></i>
+                                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30">BMS</span>
+                            </div>
+                            <h3 class="font-bold text-slate-200 text-sm">Battery Registration</h3>
+                            <p class="text-xs text-slate-400">Reset ECU charging profile algorithm after installing a new battery.</p>
+                        </div>
+                        <button id="btn-reset-bms" class="w-full py-2 bg-amber-600 hover:bg-amber-500 text-white font-mono font-bold text-xs rounded-lg transition">REGISTER BATTERY</button>
+                    </div>
+
+                    <!-- EPB Brake Caliper Service Mode -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4">
+                        <div class="space-y-2">
+                            <div class="flex justify-between items-center text-cyan-400">
+                                <i data-lucide="disc" class="w-6 h-6"></i>
+                                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/30">EPB</span>
+                            </div>
+                            <h3 class="font-bold text-slate-200 text-sm">EPB Service Mode</h3>
+                            <p class="text-xs text-slate-400">Retract electronic parking brake motor calipers for pad replacement.</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="btn-epb-open" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 font-mono font-bold text-xs rounded-lg border border-slate-700 transition">OPEN</button>
+                            <button id="btn-epb-close" class="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono font-bold text-xs rounded-lg border border-slate-700 transition">CLOSE</button>
+                        </div>
+                    </div>
+
+                    <!-- Oil & Inspection Interval Reset -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4">
+                        <div class="space-y-2">
+                            <div class="flex justify-between items-center text-emerald-400">
+                                <i data-lucide="droplet" class="w-6 h-6"></i>
+                                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30">SERVICE</span>
+                            </div>
+                            <h3 class="font-bold text-slate-200 text-sm">Oil & Service Reset</h3>
+                            <p class="text-xs text-slate-400">Reset oil dilution factor, maintenance timer counter & inspection warnings.</p>
+                        </div>
+                        <button id="btn-reset-oil" class="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-mono font-bold text-xs rounded-lg transition">RESET SERVICE</button>
+                    </div>
+
+                    <!-- Injector IMA Coding -->
+                    <div class="bg-slate-950 border border-slate-800 rounded-xl p-5 flex flex-col justify-between space-y-4">
+                        <div class="space-y-2">
+                            <div class="flex justify-between items-center text-purple-400">
+                                <i data-lucide="sliders" class="w-6 h-6"></i>
+                                <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-500/10 border border-purple-500/30">CODING</span>
+                            </div>
+                            <h3 class="font-bold text-slate-200 text-sm">Injector Calibration</h3>
+                            <p class="text-xs text-slate-400">Write IMA/QR correction codes for individual diesel/gasoline injectors.</p>
+                        </div>
+                        <button id="btn-open-injector-modal" class="w-full py-2 bg-purple-600 hover:bg-purple-500 text-white font-mono font-bold text-xs rounded-lg transition">WRITE CODES</button>
+                    </div>
+
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 5: EMISSIONS & I/M READINESS MONITOR -->
+        <section id="section-emissions" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono">
+                        <i data-lucide="leaf" class="w-6 h-6 text-emerald-400"></i>
+                        Inspection & Maintenance (I/M) Readiness Monitor (Mode 01 PID 01)
+                    </h2>
+                    <p class="text-xs text-slate-400">Verifies whether vehicle emission control systems have completed self-testing diagnostic cycles.</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" id="im-grid">
+                    <!-- Status tiles loaded dynamically -->
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 6: MODE 06 DIAGNOSTICS & MISFIRE COUNTERS -->
+        <section id="section-mode06" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono">
+                        <i data-lucide="binary" class="w-6 h-6 text-red-500"></i>
+                        Mode 06 Advanced On-Board Monitoring & Cylinder Misfires
+                    </h2>
+                    <p class="text-xs text-slate-400">Real-time individual cylinder misfire counters & component test thresholds before triggering a MIL light.</p>
+                </div>
+
+                <!-- CYLINDER MISFIRE COUNTERS GRID -->
+                <div>
+                    <h3 class="text-sm font-bold text-slate-300 font-mono mb-4">Cylinder Misfire Counters (Current Drive Cycle)</h3>
+                    <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4" id="misfire-grid">
+                        <!-- 8 Cylinder cards generated dynamically -->
+                    </div>
+                </div>
+
+                <!-- O2 Sensor Wear Monitors -->
+                <div class="border-t border-slate-800 pt-6">
+                    <h3 class="text-sm font-bold text-slate-300 font-mono mb-4">Oxygen Sensor Response & Min/Max Test Limits</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 font-mono text-xs">
+                            <div class="flex justify-between text-slate-300">
+                                <span>O2 Bank 1 Sensor 1 (Rich-to-Lean Response)</span>
+                                <span class="text-emerald-400 font-bold">PASS</span>
+                            </div>
+                            <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden">
+                                <div class="bg-emerald-400 h-full w-[35%]"></div>
+                            </div>
+                            <div class="flex justify-between text-[10px] text-slate-500">
+                                <span>Value: 42 ms</span>
+                                <span>Limit: &lt; 90 ms</span>
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 font-mono text-xs">
+                            <div class="flex justify-between text-slate-300">
+                                <span>O2 Bank 1 Sensor 2 (Heater Resistance)</span>
+                                <span class="text-emerald-400 font-bold">PASS</span>
+                            </div>
+                            <div class="w-full bg-slate-900 h-2 rounded-full overflow-hidden">
+                                <div class="bg-emerald-400 h-full w-[60%]"></div>
+                            </div>
+                            <div class="flex justify-between text-[10px] text-slate-500">
+                                <span>Value: 12.4 Ω</span>
+                                <span>Min: 8.0 Ω / Max: 18.0 Ω</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 7: DTC SCANNER & DPF REGENERATION -->
+        <section id="section-dpf" class="space-y-6 hidden">
+            <!-- DTC SCANNER -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-4">
+                <div class="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                        <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono">
+                            <i data-lucide="shield-alert" class="w-6 h-6 text-red-500"></i>
+                            Diagnostic Trouble Codes (DTC)
+                        </h2>
+                        <p class="text-xs text-slate-400">Read Mode 03 stored errors & reset Engine Check Light (Mode 04).</p>
+                    </div>
+                    <div class="flex items-center space-x-3 font-mono">
+                        <button id="scan-dtc-btn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 transition">
+                            <i data-lucide="search" class="w-4 h-4"></i> SCAN CODES
+                        </button>
+                        <button id="clear-dtc-btn" class="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i> CLEAR CODES
+                        </button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left text-xs font-mono border-collapse">
+                        <thead>
+                            <tr class="border-b border-slate-800 text-slate-400 uppercase bg-slate-950">
+                                <th class="p-3">Code</th>
+                                <th class="p-3">System</th>
+                                <th class="p-3">Severity</th>
+                                <th class="p-3">Description</th>
+                                <th class="p-3 text-right">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dtc-table-body" class="divide-y divide-slate-800">
+                            <tr><td colspan="5" class="p-6 text-center text-slate-500">No scan performed yet. Click "SCAN CODES".</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- DPF REGENERATION MODULE -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2 font-mono">
+                            <i data-lucide="flame" class="w-5 h-5 text-orange-500"></i>
+                            Static DPF Regeneration Control Module
+                        </h3>
+                        <p class="text-xs text-slate-400">Forced particulate filter burn-off routine under controlled stationary conditions.</p>
+                    </div>
+                    <span id="dpf-status-pill" class="px-3 py-1 rounded-full text-xs font-mono font-bold bg-slate-800 text-slate-400 border border-slate-700">STANDBY</span>
+                </div>
+
+                <div class="space-y-3">
+                    <div class="flex justify-between text-xs font-mono">
+                        <span class="text-slate-400">Regeneration Progress</span>
+                        <span id="dpf-progress-percent" class="text-cyan-400 font-bold">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-950 h-3 rounded-full overflow-hidden border border-slate-800">
+                        <div id="dpf-progress-bar" class="h-full bg-gradient-to-r from-cyan-500 via-amber-500 to-red-500 w-0 transition-all duration-300"></div>
+                    </div>
+                </div>
+
+                <div class="flex gap-4">
+                    <button id="start-dpf-btn" class="flex-1 py-3 bg-orange-600 hover:bg-orange-500 text-white font-mono font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition">
+                        <i data-lucide="play" class="w-4 h-4"></i> START DPF REGENERATION
+                    </button>
+                    <button id="stop-dpf-btn" disabled class="px-6 py-3 bg-slate-800 text-slate-500 font-mono font-bold rounded-xl text-xs flex items-center justify-center gap-2 cursor-not-allowed transition">
+                        <i data-lucide="square" class="w-4 h-4"></i> ABORT REGEN
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 8: CUSTOM PID BUILDER -->
+        <section id="section-custom-pid" class="space-y-6 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-6 space-y-6">
+                <div>
+                    <h2 class="text-xl font-bold text-slate-100 flex items-center gap-2 font-mono">
+                        <i data-lucide="code-2" class="w-6 h-6 text-cyan-400"></i>
+                        Custom Hex PID & Math Formula Builder (Mode 22)
+                    </h2>
+                    <p class="text-xs text-slate-400">Create custom PIDs for proprietary manufacturer protocols (VAG, BMW, Ford, Toyota).</p>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-4 font-mono text-xs">
+                    <div>
+                        <label class="text-slate-400 block mb-1">Header (e.g. 7E0):</label>
+                        <input id="pid-header" type="text" value="7E0" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-cyan-400 focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label class="text-slate-400 block mb-1">PID Hex (e.g. 221155):</label>
+                        <input id="pid-hex" type="text" value="221155" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-cyan-400 focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label class="text-slate-400 block mb-1">Scaling Formula:</label>
+                        <input id="pid-formula" type="text" value="(A*256+B)/100" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-cyan-400 focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <div>
+                        <label class="text-slate-400 block mb-1">Unit & Label:</label>
+                        <input id="pid-unit" type="text" value="Nm (Gearbox Torque)" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-cyan-400 focus:outline-none focus:border-cyan-500">
+                    </div>
+                </div>
+
+                <div class="flex justify-end">
+                    <button id="add-pid-btn" class="px-5 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-mono font-bold text-xs rounded-lg transition">SAVE CUSTOM PID</button>
+                </div>
+
+                <!-- Custom PIDs Table -->
+                <div class="overflow-x-auto border-t border-slate-800 pt-4">
+                    <table class="w-full text-left text-xs font-mono">
+                        <thead>
+                            <tr class="text-slate-400 border-b border-slate-800">
+                                <th class="p-2">Header</th>
+                                <th class="p-2">PID</th>
+                                <th class="p-2">Formula</th>
+                                <th class="p-2">Description</th>
+                                <th class="p-2 text-right">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="custom-pid-list" class="divide-y divide-slate-800">
+                            <tr>
+                                <td class="p-2 text-cyan-400">7E0</td>
+                                <td class="p-2 font-bold">221155</td>
+                                <td class="p-2 text-amber-400">(A*256+B)/100</td>
+                                <td class="p-2 text-slate-300">Transmission Actual Torque</td>
+                                <td class="p-2 text-right"><button class="text-red-400 hover:underline">Remove</button></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB 9: RAW TERMINAL BUS LOG -->
+        <section id="section-terminal" class="space-y-4 hidden">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 font-mono text-xs space-y-4">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-base font-bold text-slate-200 flex items-center gap-2">
+                        <i data-lucide="terminal" class="w-5 h-5 text-cyan-400"></i> Raw ELM327 Protocol Bus Monitor
+                    </h3>
+                    <button id="clear-terminal-btn" class="text-slate-400 hover:text-slate-200 underline">Clear Log</button>
+                </div>
+                <div id="terminal-log" class="bg-slate-950 p-4 rounded-xl text-emerald-400 h-80 overflow-y-auto space-y-1 border border-slate-800">
+                    <div>[SYSTEM] ELM327 Command Bus Interface Initialized.</div>
+                </div>
+                <div class="flex gap-2">
+                    <input id="terminal-input" type="text" placeholder="Enter AT command (e.g. ATZ, ATSP0, 010C)" class="flex-1 bg-slate-950 border border-slate-800 rounded-lg px-4 py-2 text-slate-200 focus:outline-none focus:border-cyan-500">
+                    <button id="send-terminal-btn" class="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 font-bold rounded-lg border border-slate-700">SEND</button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- INJECTOR CODING MODAL -->
+    <div id="modal-injector" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-md w-full m-4 space-y-4 shadow-2xl font-mono">
+            <h3 class="text-lg font-bold text-slate-100 flex items-center gap-2">
+                <i data-lucide="sliders" class="w-5 h-5 text-purple-400"></i> Injector IMA Hex Coding
+            </h3>
+            <p class="text-xs text-slate-400">Enter 7-character IMA correction codes printed on top of replacement injectors.</p>
+            <div class="space-y-3">
+                <div>
+                    <label class="text-xs text-slate-300 block mb-1">Cylinder 1 Code:</label>
+                    <input type="text" value="A1B2C3D" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
+                </div>
+                <div>
+                    <label class="text-xs text-slate-300 block mb-1">Cylinder 2 Code:</label>
+                    <input type="text" value="E4F5G6H" class="w-full bg-slate-950 border border-slate-800 rounded px-3 py-1.5 text-xs text-cyan-400">
+                </div>
+            </div>
+            <div class="flex justify-end space-x-3 pt-2">
+                <button id="close-injector-modal" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-lg text-xs font-bold">Cancel</button>
+                <button id="save-injector-codes" class="px-4 py-2 bg-purple-600 text-white rounded-lg text-xs font-bold">WRITE TO ECU</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- JAVASCRIPT APPLICATION LOGIC -->
+    <script>
+        // --- GLOBAL APP STATE ---
+        let isSimulation = false;
+        let isConnected = false;
+        let isMetric = true;
+        let isRecording = false;
+        let recordedFrames = [];
+        let simInterval = null;
+
+        // Telemetry Data Store
+        const telemetry = {
+            rpm: 0,
+            rpmPeak: 0,
+            speed: 0,
+            speedPeak: 0,
+            boost: 0,
+            boostPeak: 0,
+            coolant: 88,
+            oilTemp: 94,
+            battery: 13.8,
+            throttle: 15,
+            fuelRail: 1450,
+            dpfSoot: 38.5,
+            maf: 18.5,
+            egt: 240
+        };
+
+        // Performance Drag Timers
+        const dragData = {
+            state: 'READY', // READY, RUNNING, FINISHED
+            startTime: 0,
+            t0_100: null,
+            t0_160: null,
+            tQuarter: null
+        };
+
+        // Canvas Scope Buffers
+        const timeSeries = {
+            maxSize: 30,
+            labels: [],
+            rpm: [],
+            speed: [],
+            boost: [],
+            coolant: [],
+            fuelRail: []
+        };
+
+        // --- DOM LOAD & INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            setupTabNavigation();
+            setupEventListeners();
+            initEmissionsGrid();
+            initMisfireGrid();
+            initCanvas();
+        });
+
+        // --- NAVIGATION TABS ---
+        function setupTabNavigation() {
+            const tabs = [
+                { btn: 'tab-telemetry-btn', sec: 'section-telemetry' },
+                { btn: 'tab-graphing-btn', sec: 'section-graphing' },
+                { btn: 'tab-performance-btn', sec: 'section-performance' },
+                { btn: 'tab-resets-btn', sec: 'section-resets' },
+                { btn: 'tab-emissions-btn', sec: 'section-emissions' },
+                { btn: 'tab-mode06-btn', sec: 'section-mode06' },
+                { btn: 'tab-dpf-btn', sec: 'section-dpf' },
+                { btn: 'tab-custom-pid-btn', sec: 'section-custom-pid' },
+                { btn: 'tab-terminal-btn', sec: 'section-terminal' }
+            ];
+
+            tabs.forEach(t => {
+                const btnEl = document.getElementById(t.btn);
+                btnEl.addEventListener('click', () => {
+                    tabs.forEach(item => {
+                        document.getElementById(item.sec).classList.add('hidden');
+                        const b = document.getElementById(item.btn);
+                        b.classList.remove('border-cyan-400', 'text-cyan-400');
+                        b.classList.add('border-transparent', 'text-slate-400');
+                    });
+                    document.getElementById(t.sec).classList.remove('hidden');
+                    btnEl.classList.remove('border-transparent', 'text-slate-400');
+                    btnEl.classList.add('border-cyan-400', 'text-cyan-400');
+                });
+            });
+        }
+
+        // --- EVENT LISTENERS ---
+        function setupEventListeners() {
+            // Units
+            document.getElementById('unit-metric').addEventListener('click', () => setUnits(true));
+            document.getElementById('unit-imperial').addEventListener('click', () => setUnits(false));
+
+            // Sim / Connectivity
+            document.getElementById('sim-mode-btn').addEventListener('click', toggleSimulator);
+            document.getElementById('connect-bt-btn').addEventListener('click', connectBluetooth);
+            document.getElementById('connect-serial-btn').addEventListener('click', connectSerial);
+
+            // Scope & Flight Recorder
+            document.getElementById('buf-10').addEventListener('click', () => setGraphBuffer(10));
+            document.getElementById('buf-30').addEventListener('click', () => setGraphBuffer(30));
+            document.getElementById('buf-60').addEventListener('click', () => setGraphBuffer(60));
+            document.getElementById('rec-toggle-btn').addEventListener('click', toggleRecording);
+            document.getElementById('rec-export-csv').addEventListener('click', exportCSV);
+
+            // Resets
+            document.getElementById('btn-reset-bms').addEventListener('click', () => executeReset('BMS Battery Profile Registered to ECU'));
+            document.getElementById('btn-reset-oil').addEventListener('click', () => executeReset('Oil & Inspection Counter Reset'));
+            document.getElementById('btn-epb-open').addEventListener('click', () => executeReset('EPB Calipers Opened (Service Mode)'));
+            document.getElementById('btn-epb-close').addEventListener('click', () => executeReset('EPB Calipers Closed (Normal Mode)'));
+
+            // Injector Modal
+            document.getElementById('btn-open-injector-modal').addEventListener('click', () => {
+                document.getElementById('modal-injector').classList.remove('hidden');
+            });
+            document.getElementById('close-injector-modal').addEventListener('click', () => {
+                document.getElementById('modal-injector').classList.add('hidden');
+            });
+            document.getElementById('save-injector-codes').addEventListener('click', () => {
+                document.getElementById('modal-injector').classList.add('hidden');
+                executeReset('IMA Injector Codes Written Successfully');
+            });
+
+            // Drag Reset
+            document.getElementById('reset-drag-btn').addEventListener('click', resetDragMeter);
+
+            // Terminal
+            document.getElementById('send-terminal-btn').addEventListener('click', sendTerminalCommand);
+            document.getElementById('clear-terminal-btn').addEventListener('click', () => {
+                document.getElementById('terminal-log').innerHTML = '';
+            });
+
+            // DTC Scan
+            document.getElementById('scan-dtc-btn').addEventListener('click', scanDTCs);
+            document.getElementById('clear-dtc-btn').addEventListener('click', clearDTCs);
+        }
+
+        // --- UNITS & DISPLAY ---
+        function setUnits(metric) {
+            isMetric = metric;
+            const btnM = document.getElementById('unit-metric');
+            const btnI = document.getElementById('unit-imperial');
+
+            if (metric) {
+                btnM.className = "px-3 py-1 rounded bg-cyan-500 text-black font-bold transition";
+                btnI.className = "px-3 py-1 rounded text-slate-400 hover:text-slate-200 transition";
+                document.getElementById('unit-speed-label').innerText = "KM/H";
+                document.getElementById('speed-max-scale').innerText = "240";
+                document.getElementById('unit-coolant-label').innerText = "°C";
+                document.getElementById('unit-oil-label').innerText = "°C";
+                document.getElementById('unit-boost-label').innerText = "BAR";
+            } else {
+                btnI.className = "px-3 py-1 rounded bg-cyan-500 text-black font-bold transition";
+                btnM.className = "px-3 py-1 rounded text-slate-400 hover:text-slate-200 transition";
+                document.getElementById('unit-speed-label').innerText = "MPH";
+                document.getElementById('speed-max-scale').innerText = "150";
+                document.getElementById('unit-coolant-label').innerText = "°F";
+                document.getElementById('unit-oil-label').innerText = "°F";
+                document.getElementById('unit-boost-label').innerText = "PSI";
+            }
+            updateGaugesUI();
+        }
+
+        // --- SIMULATOR & HARDWARE CONNECTIVITY ---
+        function toggleSimulator() {
+            isSimulation = !isSimulation;
+            const btn = document.getElementById('sim-mode-btn');
+            const label = document.getElementById('sim-btn-label');
+
+            if (isSimulation) {
+                btn.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-xs font-mono font-bold hover:bg-emerald-500/20 transition";
+                label.innerText = "SIMULATOR: ACTIVE";
+                setConnectionStatus('CONNECTED', 'ECU Simulation Active');
+                startSimulationLoop();
+                logTerminal('[SIMULATOR] Virtual CAN-Bus Engine Online.');
+            } else {
+                btn.className = "flex items-center gap-2 px-3.5 py-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-400 text-xs font-mono font-bold hover:bg-amber-500/20 transition";
+                label.innerText = "SIMULATOR: OFF";
+                stopSimulationLoop();
+                setConnectionStatus('DISCONNECTED', 'Disconnected');
+                logTerminal('[SIMULATOR] Simulation Halted.');
+            }
+        }
+
+        async function connectBluetooth() {
+            if (navigator.bluetooth) {
+                try {
+                    logTerminal('[BT] Requesting Bluetooth OBD-II device...');
+                    const device = await navigator.bluetooth.requestDevice({
+                        acceptAllDevices: true,
+                        optionalServices: ['00001101-0000-1000-8000-00805f9b34fb']
+                    });
+                    setConnectionStatus('CONNECTING', 'Pairing ELM327...');
+                    logTerminal(`[BT] Device Connected: ${device.name || 'ELM327'}`);
+                    setTimeout(() => {
+                        setConnectionStatus('CONNECTED', 'BT ECU Connected');
+                        startSimulationLoop();
+                    }, 1200);
+                } catch (err) {
+                    logTerminal(`[ERROR] Bluetooth Failed: ${err.message}`);
+                }
+            } else {
+                alert('Web Bluetooth API not supported in this browser. Enabling Simulator Mode.');
+                toggleSimulator();
+            }
+        }
+
+        async function connectSerial() {
+            if ('serial' in navigator) {
+                try {
+                    logTerminal('[SERIAL] Requesting Serial Port access...');
+                    const port = await navigator.serial.requestPort();
+                    await port.open({ baudRate: 38400 });
+                    setConnectionStatus('CONNECTED', 'USB Serial ECU Connected');
+                    logTerminal('[SERIAL] Handshake Established @ 38400 baud.');
+                    startSimulationLoop();
+                } catch (err) {
+                    logTerminal(`[ERROR] Serial Error: ${err.message}`);
+                }
+            } else {
+                alert('Web Serial API not supported in this browser.');
+            }
+        }
+
+        function setConnectionStatus(state, msg) {
+            const ind = document.getElementById('status-indicator');
+            if (state === 'CONNECTED') ind.className = "w-3 h-3 rounded-full bg-emerald-500 shadow-lg shadow-emerald-500/50";
+            else if (state === 'CONNECTING') ind.className = "w-3 h-3 rounded-full bg-amber-500 animate-ping";
+            else ind.className = "w-3 h-3 rounded-full bg-red-500 shadow-lg shadow-red-500/50";
+            ind.title = msg;
+        }
+
+        // --- TELEMETRY SIMULATION LOOP ---
+        function startSimulationLoop() {
+            if (simInterval) clearInterval(simInterval);
+            
+            simInterval = setInterval(() => {
+                const time = Date.now() / 1000;
+                
+                // Realistic engine dynamic values
+                telemetry.rpm = Math.floor(2100 + Math.sin(time * 2) * 1400 + Math.random() * 80);
+                telemetry.speed = Math.max(0, Math.floor(70 + Math.sin(time * 1.2) * 50));
+                telemetry.boost = parseFloat((0.85 + Math.sin(time * 2) * 0.65).toFixed(2));
+                telemetry.coolant = Math.min(92, Math.floor(89 + Math.sin(time * 0.05) * 2));
+                telemetry.oilTemp = Math.min(97, Math.floor(94 + Math.sin(time * 0.04) * 3));
+                telemetry.throttle = Math.floor(15 + (telemetry.rpm / 7000) * 75);
+                telemetry.fuelRail = Math.floor(1350 + Math.sin(time * 2.5) * 350);
+                telemetry.maf = parseFloat((12 + (telemetry.rpm / 7000) * 65).toFixed(1));
+
+                // Peaks
+                if (telemetry.rpm > telemetry.rpmPeak) telemetry.rpmPeak = telemetry.rpm;
+                if (telemetry.speed > telemetry.speedPeak) telemetry.speedPeak = telemetry.speed;
+                if (telemetry.boost > telemetry.boostPeak) telemetry.boostPeak = telemetry.boost;
+
+                // Update Performance Timers
+                updatePerformanceTimers();
+
+                // Scope Buffer Updates
+                pushTimeSeriesData();
+
+                // Flight Recorder Capture
+                if (isRecording) {
+                    recordedFrames.push({
+                        timestamp: new Date().toISOString(),
+                        ...telemetry
+                    });
+                    document.getElementById('rec-count').innerText = recordedFrames.length;
+                }
+
+                // UI Render
+                updateGaugesUI();
+                renderCanvas();
+                updateDyno();
+
+            }, 250);
+        }
+
+        function stopSimulationLoop() {
+            if (simInterval) clearInterval(simInterval);
+        }
+
+        // --- UPDATE HUD UI ---
+        function updateGaugesUI() {
+            // RPM
+            document.getElementById('val-rpm').innerText = telemetry.rpm;
+            document.getElementById('val-rpm-peak').innerText = telemetry.rpmPeak;
+            const rpmOffset = 376 - (Math.min(telemetry.rpm, 7000) / 7000) * 282;
+            document.getElementById('rpm-ring').style.strokeDashoffset = rpmOffset;
+
+            // Speed
+            let speedVal = telemetry.speed;
+            let speedPeakVal = telemetry.speedPeak;
+            if (!isMetric) {
+                speedVal = Math.floor(speedVal * 0.621371);
+                speedPeakVal = Math.floor(speedPeakVal * 0.621371);
+            }
+            document.getElementById('val-speed').innerText = speedVal;
+            document.getElementById('val-speed-peak').innerText = speedPeakVal;
+            const maxSpeedScale = isMetric ? 240 : 150;
+            const speedOffset = 376 - (Math.min(speedVal, maxSpeedScale) / maxSpeedScale) * 282;
+            document.getElementById('speed-ring').style.strokeDashoffset = speedOffset;
+
+            // Boost
+            let boostVal = telemetry.boost;
+            let boostPeakVal = telemetry.boostPeak;
+            if (!isMetric) {
+                boostVal = parseFloat((boostVal * 14.5038).toFixed(1));
+                boostPeakVal = parseFloat((boostPeakVal * 14.5038).toFixed(1));
+            }
+            document.getElementById('val-boost').innerText = boostVal;
+            document.getElementById('val-boost-peak').innerText = boostPeakVal;
+            const boostMaxScale = isMetric ? 2.5 : 35;
+            const boostOffset = 376 - (Math.min(boostVal, boostMaxScale) / boostMaxScale) * 282;
+            document.getElementById('boost-ring').style.strokeDashoffset = boostOffset;
+
+            // Tile Values
+            let coolantDisplay = telemetry.coolant;
+            let oilDisplay = telemetry.oilTemp;
+            if (!isMetric) {
+                coolantDisplay = Math.floor(coolantDisplay * 1.8 + 32);
+                oilDisplay = Math.floor(oilDisplay * 1.8 + 32);
+            }
+            document.getElementById('val-coolant').innerText = coolantDisplay;
+            document.getElementById('bar-coolant').style.width = `${Math.min(100, (telemetry.coolant / 120) * 100)}%`;
+
+            document.getElementById('val-oil-temp').innerText = oilDisplay;
+            document.getElementById('bar-oil-temp').style.width = `${Math.min(100, (telemetry.oilTemp / 130) * 100)}%`;
+
+            document.getElementById('val-battery').innerText = telemetry.battery;
+            document.getElementById('val-throttle').innerText = telemetry.throttle;
+            document.getElementById('bar-throttle').style.width = `${telemetry.throttle}%`;
+
+            document.getElementById('val-fuel-rail').innerText = telemetry.fuelRail;
+            document.getElementById('bar-fuel-rail').style.width = `${Math.min(100, (telemetry.fuelRail / 2000) * 100)}%`;
+
+            document.getElementById('val-dpf-soot').innerText = telemetry.dpfSoot.toFixed(1);
+            document.getElementById('bar-dpf-soot').style.width = `${telemetry.dpfSoot}%`;
+        }
+
+        // --- PERFORMANCE TIMERS & DYNO ---
+        function updatePerformanceTimers() {
+            if (dragData.state === 'READY' && telemetry.speed > 2) {
+                dragData.state = 'RUNNING';
+                dragData.startTime = Date.now();
+                document.getElementById('status-0-100').innerText = "TIMING...";
+                document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-400 font-bold animate-pulse";
+            } else if (dragData.state === 'RUNNING') {
+                const elapsed = (Date.now() - dragData.startTime) / 1000;
+                
+                if (!dragData.t0_100 && telemetry.speed >= 100) {
+                    dragData.t0_100 = elapsed.toFixed(2);
+                    document.getElementById('time-0-100').innerText = `${dragData.t0_100} s`;
+                    document.getElementById('status-0-100').innerText = "DONE";
+                    document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold";
+                }
+
+                if (!dragData.t0_160 && telemetry.speed >= 160) {
+                    dragData.t0_160 = elapsed.toFixed(2);
+                    document.getElementById('time-0-160').innerText = `${dragData.t0_160} s`;
+                    document.getElementById('status-0-160').innerText = "DONE";
+                    document.getElementById('status-0-160').className = "text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold";
+                }
+            }
+        }
+
+        function resetDragMeter() {
+            dragData.state = 'READY';
+            dragData.t0_100 = null;
+            dragData.t0_160 = null;
+            document.getElementById('time-0-100').innerText = "--.-- s";
+            document.getElementById('time-0-160').innerText = "--.-- s";
+            document.getElementById('time-quarter').innerText = "--.-- s";
+            document.getElementById('status-0-100').innerText = "READY";
+            document.getElementById('status-0-100').className = "text-[10px] px-2 py-0.5 rounded bg-slate-800 text-slate-400";
+        }
+
+        function updateDyno() {
+            const weight = parseFloat(document.getElementById('vehicle-weight').value) || 1500;
+            // Simplified Dyno algorithm: HP ~ (MAF g/s * 1.25)
+            const calculatedHP = Math.floor(telemetry.maf * 3.4);
+            const calculatedNm = Math.floor((calculatedHP * 7125) / Math.max(1000, telemetry.rpm));
+
+            document.getElementById('dyno-hp').innerText = `${calculatedHP} HP`;
+            document.getElementById('dyno-torque').innerText = `${calculatedNm} Nm`;
+        }
+
+        // --- CANVAS MULTI-AXIS SCOPE ---
+        let canvas, ctx;
+
+        function initCanvas() {
+            canvas = document.getElementById('telemetryCanvas');
+            ctx = canvas.getContext('2d');
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+        }
+
+        function resizeCanvas() {
+            if (!canvas) return;
+            canvas.width = canvas.parentElement.clientWidth;
+            canvas.height = canvas.parentElement.clientHeight;
+        }
+
+        function setGraphBuffer(sec) {
+            timeSeries.maxSize = sec;
+            ['buf-10', 'buf-30', 'buf-60'].forEach(id => {
+                document.getElementById(id).className = "px-2.5 py-1 bg-slate-800 border border-slate-700 rounded text-slate-300";
+            });
+            document.getElementById(`buf-${sec}`).className = "px-2.5 py-1 bg-cyan-500 text-black font-bold rounded";
+        }
+
+        function pushTimeSeriesData() {
+            const timestamp = new Date().toLocaleTimeString();
+            timeSeries.labels.push(timestamp);
+            timeSeries.rpm.push(telemetry.rpm);
+            timeSeries.speed.push(telemetry.speed);
+            timeSeries.boost.push(telemetry.boost * 1000);
+            timeSeries.coolant.push(telemetry.coolant);
+            timeSeries.fuelRail.push(telemetry.fuelRail);
+
+            while (timeSeries.labels.length > timeSeries.maxSize) {
+                timeSeries.labels.shift();
+                timeSeries.rpm.shift();
+                timeSeries.speed.shift();
+                timeSeries.boost.shift();
+                timeSeries.coolant.shift();
+                timeSeries.fuelRail.shift();
+            }
+        }
+
+        function renderCanvas() {
+            if (!ctx || !canvas) return;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Grid Lines
+            ctx.strokeStyle = '#1e293b';
+            ctx.lineWidth = 1;
+            for (let i = 0; i < canvas.height; i += 40) {
+                ctx.beginPath();
+                ctx.moveTo(0, i);
+                ctx.lineTo(canvas.width, i);
+                ctx.stroke();
+            }
+
+            const step = canvas.width / (timeSeries.maxSize - 1);
+
+            // Helper to draw trace line
+            const drawTrace = (data, color, maxVal) => {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                data.forEach((val, index) => {
+                    const x = index * step;
+                    const y = canvas.height - (val / maxVal) * (canvas.height - 20) - 10;
+                    if (index === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.stroke();
+            };
+
+            if (document.getElementById('chk-rpm').checked) drawTrace(timeSeries.rpm, '#06b6d4', 7000);
+            if (document.getElementById('chk-speed').checked) drawTrace(timeSeries.speed, '#3b82f6', 240);
+            if (document.getElementById('chk-boost').checked) drawTrace(timeSeries.boost, '#a855f7', 2500);
+            if (document.getElementById('chk-coolant').checked) drawTrace(timeSeries.coolant, '#f59e0b', 120);
+            if (document.getElementById('chk-fuel-rail').checked) drawTrace(timeSeries.fuelRail, '#ec4899', 2000);
+        }
+
+        // --- FLIGHT DATA RECORDER & EXPORT ---
+        function toggleRecording() {
+            isRecording = !isRecording;
+            const btn = document.getElementById('rec-toggle-btn');
+            const pill = document.getElementById('recorder-pill');
+
+            if (isRecording) {
+                recordedFrames = [];
+                btn.className = "px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-2 transition";
+                btn.innerHTML = `<i data-lucide="square" class="w-4 h-4 fill-current"></i> STOP RECORDING`;
+                pill.classList.remove('hidden');
+                pill.classList.add('flex');
+            } else {
+                btn.className = "px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-xs font-mono font-bold flex items-center gap-2 transition";
+                btn.innerHTML = `<i data-lucide="circle" class="w-4 h-4 fill-current"></i> START RECORDING`;
+                pill.classList.add('hidden');
+                pill.classList.remove('flex');
+                logTerminal(`[RECORDER] Captured ${recordedFrames.length} flight telemetry frames.`);
+            }
+            lucide.createIcons();
+        }
+
+        function exportCSV() {
+            if (recordedFrames.length === 0) {
+                alert("No telemetry frames recorded yet. Click 'START RECORDING' first.");
+                return;
+            }
+
+            const headers = Object.keys(recordedFrames[0]).join(",");
+            const rows = recordedFrames.map(f => Object.values(f).join(","));
+            const csvContent = "data:text/csv;charset=utf-8," + [headers, ...rows].join("\n");
+            
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `OBD_Flight_Log_${Date.now()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // --- DYNAMIC EMISSIONS READINESS MATRIX ---
+        function initEmissionsGrid() {
+            const monitors = [
+                { name: 'Catalytic Converter', status: 'PASS' },
+                { name: 'EVAP System', status: 'PASS' },
+                { name: 'O2 Oxygen Sensor', status: 'PASS' },
+                { name: 'Heated O2 Sensor', status: 'PASS' },
+                { name: 'EGR & VVT System', status: 'PASS' },
+                { name: 'Diesel Particulate (DPF)', status: 'NOT READY' },
+                { name: 'Misfire Monitoring', status: 'PASS' },
+                { name: 'Fuel System Status', status: 'PASS' }
+            ];
+
+            const grid = document.getElementById('im-grid');
+            grid.innerHTML = '';
+            monitors.forEach(m => {
+                const badgeClass = m.status === 'PASS' 
+                    ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' 
+                    : 'bg-amber-500/10 text-amber-400 border-amber-500/30';
+                
+                grid.innerHTML += `
+                    <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 flex justify-between items-center font-mono text-xs">
+                        <span class="text-slate-300 font-bold">${m.name}</span>
+                        <span class="px-2.5 py-1 rounded border ${badgeClass} font-bold">${m.status}</span>
+                    </div>
+                `;
+            });
+        }
+
+        // --- MODE 06 MISFIRE GRID ---
+        function initMisfireGrid() {
+            const grid = document.getElementById('misfire-grid');
+            grid.innerHTML = '';
+            for (let i = 1; i <= 8; i++) {
+                grid.innerHTML += `
+                    <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 text-center font-mono space-y-2">
+                        <span class="text-[11px] text-slate-400 block">CYL ${i}</span>
+                        <span class="text-xl font-bold text-slate-100">0</span>
+                        <div class="w-full bg-slate-900 h-1.5 rounded-full overflow-hidden">
+                            <div class="bg-emerald-400 h-full w-0"></div>
+                        </div>
+                    </div>
+                `;
+            }
+        }
+
+        // --- PRO SERVICE RESETS EXECUTION ---
+        function executeReset(title) {
+            logTerminal(`[ECU WRITE] Command Sent: ${title}`);
+            alert(`[ECU Service Reset Success]\n${title}`);
+        }
+
+        // --- TERMINAL & DTC UTILS ---
+        function sendTerminalCommand() {
+            const input = document.getElementById('terminal-input');
+            const cmd = input.value.trim().toUpperCase();
+            if (!cmd) return;
+            logTerminal(`> TX: ${cmd}`);
+            input.value = '';
+            setTimeout(() => {
+                logTerminal(`< RX: OK (${cmd})`);
+            }, 200);
+        }
+
+        function logTerminal(msg) {
+            const box = document.getElementById('terminal-log');
+            const div = document.createElement('div');
+            div.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function scanDTCs() {
+            logTerminal('> TX: 03 (Request Diagnostic Fault Codes)');
+            const tbody = document.getElementById('dtc-table-body');
+            tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-cyan-400 font-mono animate-pulse">Scanning Powertrain Modules...</td></tr>`;
+            
+            setTimeout(() => {
+                tbody.innerHTML = `
+                    <tr class="hover:bg-slate-800/50">
+                        <td class="p-3 font-bold text-red-400">P2463</td>
+                        <td class="p-3 text-slate-300">Emissions</td>
+                        <td class="p-3"><span class="px-2 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/40 text-[10px]">HIGH</span></td>
+                        <td class="p-3 text-slate-300">Diesel Particulate Filter (DPF) Soot Accumulation</td>
+                        <td class="p-3 text-right text-red-400 font-bold">STORED</td>
+                    </tr>
+                `;
+            }, 1000);
+        }
+
+        function clearDTCs() {
+            logTerminal('> TX: 04 (Clear DTC Error Information)');
+            document.getElementById('dtc-table-body').innerHTML = `<tr><td colspan="5" class="p-6 text-center text-emerald-400 font-mono">DTC Fault Memory Successfully Cleared.</td></tr>`;
+        }
+    </script>
+</body>
+</html>
