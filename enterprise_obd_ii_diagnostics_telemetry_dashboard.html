@@ -696,7 +696,7 @@
                             <i data-lucide="shield-alert" class="w-6 h-6 text-red-500"></i>
                             Diagnostic Trouble Codes (DTC)
                         </h2>
-                        <p class="text-xs text-slate-400">Read Mode 03 stored errors & reset Engine Check Light (Mode 04).</p>
+                        <p class="text-xs text-slate-400">Reads stored (03), pending (07) and permanent (0A) codes from the ECU. Only codes the ECU actually reports are listed.</p>
                     </div>
                     <div class="flex items-center space-x-3 font-mono">
                         <button id="scan-dtc-btn" class="px-4 py-2 bg-cyan-600 hover:bg-cyan-500 text-white rounded-lg text-xs font-bold flex items-center gap-2 transition">
@@ -714,7 +714,7 @@
                             <tr class="border-b border-slate-800 text-slate-400 uppercase bg-slate-950">
                                 <th class="p-3">Code</th>
                                 <th class="p-3">System</th>
-                                <th class="p-3">Severity</th>
+                                <th class="p-3">Type</th>
                                 <th class="p-3">Description</th>
                                 <th class="p-3 text-right">Status</th>
                             </tr>
@@ -905,6 +905,10 @@
             maf: 18.5,
             egt: 240
         };
+
+        // With a real adapter, only show values that were actually read from the ECU
+        const measured = new Set();
+        const okReal = k => !ELM.port || measured.has(k);
 
         // Performance Drag Timers
         const dragData = {
@@ -1245,21 +1249,21 @@
                 coolantDisplay = Math.floor(coolantDisplay * 1.8 + 32);
                 oilDisplay = Math.floor(oilDisplay * 1.8 + 32);
             }
-            document.getElementById('val-coolant').innerText = coolantDisplay;
-            document.getElementById('bar-coolant').style.width = `${Math.min(100, (telemetry.coolant / 120) * 100)}%`;
+            document.getElementById('val-coolant').innerText = okReal('05') ? coolantDisplay : '--';
+            document.getElementById('bar-coolant').style.width = `${okReal('05') ? Math.min(100, (telemetry.coolant / 120) * 100) : 0}%`;
 
-            document.getElementById('val-oil-temp').innerText = oilDisplay;
-            document.getElementById('bar-oil-temp').style.width = `${Math.min(100, (telemetry.oilTemp / 130) * 100)}%`;
+            document.getElementById('val-oil-temp').innerText = okReal('5C') ? oilDisplay : '--';
+            document.getElementById('bar-oil-temp').style.width = `${okReal('5C') ? Math.min(100, (telemetry.oilTemp / 130) * 100) : 0}%`;
 
-            document.getElementById('val-battery').innerText = telemetry.battery.toFixed(1);
-            document.getElementById('val-throttle').innerText = telemetry.throttle;
-            document.getElementById('bar-throttle').style.width = `${telemetry.throttle}%`;
+            document.getElementById('val-battery').innerText = okReal('42') ? telemetry.battery.toFixed(1) : '--';
+            document.getElementById('val-throttle').innerText = okReal('11') ? telemetry.throttle : '--';
+            document.getElementById('bar-throttle').style.width = `${okReal('11') ? telemetry.throttle : 0}%`;
 
-            document.getElementById('val-fuel-rail').innerText = telemetry.fuelRail;
-            document.getElementById('bar-fuel-rail').style.width = `${Math.min(100, (telemetry.fuelRail / 2000) * 100)}%`;
+            document.getElementById('val-fuel-rail').innerText = okReal('23') ? telemetry.fuelRail : '--';
+            document.getElementById('bar-fuel-rail').style.width = `${okReal('23') ? Math.min(100, (telemetry.fuelRail / 2000) * 100) : 0}%`;
 
-            document.getElementById('val-dpf-soot').innerText = telemetry.dpfSoot.toFixed(1);
-            document.getElementById('bar-dpf-soot').style.width = `${telemetry.dpfSoot}%`;
+            document.getElementById('val-dpf-soot').innerText = okReal('dpf') ? telemetry.dpfSoot.toFixed(1) : 'N/A';   // no generic OBD-II PID for soot load
+            document.getElementById('bar-dpf-soot').style.width = `${okReal('dpf') ? telemetry.dpfSoot : 0}%`;
         }
 
         // --- PERFORMANCE TIMERS & DYNO ---
@@ -1336,6 +1340,7 @@
         function updateDyno() {
             const weight = parseFloat(document.getElementById('vehicle-weight').value);
             if (!(weight > 0)) return;
+            if (!okReal('10')) { document.getElementById('dyno-hp').innerText = '--'; document.getElementById('dyno-torque').innerText = '--'; document.getElementById('dyno-pw').innerText = '--'; return; }
             // Simplified estimate: crank HP ~ MAF (g/s) * 3.4
             const calculatedHP = Math.floor(telemetry.maf * 3.4);
             const calculatedNm = Math.floor((calculatedHP * 7125) / Math.max(1000, telemetry.rpm));
@@ -1552,30 +1557,55 @@
             box.scrollTop = box.scrollHeight;
         }
 
-        function scanDTCs() {
-            if (!requireLink('DTC scan')) return;
-            logTerminal('> TX: 03 (Request Diagnostic Fault Codes)');
+        let dtcBusy = false;
+        function dtcRow(code, status) {
+            const tr = document.createElement('tr'); tr.className = 'hover:bg-slate-800/50';
+            const sys = { P: 'Powertrain', C: 'Chassis', B: 'Body', U: 'Network' }[code[0]] || '?';
+            const type = (code[1] === '0' || code[1] === '2') ? 'Generic' : 'Manufacturer';
+            const cells = [[code, 'font-bold text-red-400'], [sys, 'text-slate-300'], [type, 'text-slate-400'], [lookupDtc(code), 'text-slate-300'], [status, 'text-right font-bold ' + (status === 'STORED' ? 'text-red-400' : 'text-amber-400')]];
+            cells.forEach(([t, c]) => { const td = document.createElement('td'); td.className = 'p-3 ' + c; td.textContent = t; tr.appendChild(td); });
+            return tr;
+        }
+        function dtcMessage(text, cls) {
             const tbody = document.getElementById('dtc-table-body');
-            tbody.innerHTML = `<tr><td colspan="5" class="p-4 text-center text-cyan-400 font-mono animate-pulse">Scanning Powertrain Modules...</td></tr>`;
-            
-            setTimeout(() => {
-                tbody.innerHTML = `
-                    <tr class="hover:bg-slate-800/50">
-                        <td class="p-3 font-bold text-red-400">P2463</td>
-                        <td class="p-3 text-slate-300">Emissions</td>
-                        <td class="p-3"><span class="px-2 py-0.5 rounded bg-red-500/20 text-red-400 border border-red-500/40 text-[10px]">HIGH</span></td>
-                        <td class="p-3 text-slate-300">Diesel Particulate Filter (DPF) Soot Accumulation</td>
-                        <td class="p-3 text-right text-red-400 font-bold">STORED</td>
-                    </tr>
-                `;
-            }, 1000);
+            tbody.innerHTML = `<tr><td colspan="5" class="p-6 text-center font-mono ${cls}"></td></tr>`;
+            tbody.querySelector('td').textContent = text;
+        }
+        async function readCodeList(mode) {
+            const pre = hx(0x40 + parseInt(mode, 16)), raw = await obd(mode), codes = [];
+            for (const l of hexLines(raw)) {
+                if (!l.startsWith(pre)) continue;
+                let b = toBytes(l.slice(2)); if (ELM.can) b = b.slice(1);
+                for (let i = 0; i + 1 < b.length; i += 2) if (b[i] || b[i + 1]) codes.push(dtcCode(b[i], b[i + 1]));
+            }
+            return { codes, raw, ok: hexLines(raw).some(l => l.startsWith(pre)) };
+        }
+        async function scanDTCs() {
+            if (dtcBusy || !requireLink('DTC scan')) return;
+            dtcBusy = true; dtcMessage('Reading codes from the ECU…', 'text-cyan-400 animate-pulse');
+            try {
+                const sets = [['03', 'STORED'], ['07', 'PENDING'], ['0A', 'PERMANENT']], rows = [];
+                let answered = 0;
+                for (const [mode, label] of sets) {
+                    const r = await readCodeList(mode);
+                    if (r.ok) answered++;
+                    r.codes.forEach(c => { if (!rows.some(x => x[0] === c && x[1] === label)) rows.push([c, label]); });
+                }
+                if (!answered) { dtcMessage('The ECU did not answer. Check ignition is ON, the protocol setting and the adapter connection.', 'text-amber-400'); }
+                else if (!rows.length) { dtcMessage('No fault codes reported by the ECU.' + (ELM.port ? '' : ' (Simulator: no real vehicle connected.)'), 'text-emerald-400'); }
+                else { const tbody = document.getElementById('dtc-table-body'); tbody.innerHTML = ''; rows.forEach(([c, l]) => tbody.appendChild(dtcRow(c, l))); }
+                edHist('DTC Scan', rows.length ? rows.map(r => `${r[0]} ${r[1]} — ${lookupDtc(r[0])}`) : ['No codes reported.']);
+            } catch (e) { dtcMessage('Scan failed: ' + e.message, 'text-amber-400'); }
+            dtcBusy = false;
         }
 
-        function clearDTCs() {
+        async function clearDTCs() {
             if (!requireLink('Clearing DTCs')) return;
+            if (ELM.port && readOnly) { dtcMessage('Read-only mode is on: nothing was sent to the car. Untick it in the EDIAG Elite tab to allow clearing.', 'text-amber-400'); return; }
             if (!confirm('Clear all stored fault codes and freeze-frame data? I/M readiness monitors will reset.')) return;
-            logTerminal('> TX: 04 (Clear DTC Error Information)');
-            document.getElementById('dtc-table-body').innerHTML = `<tr><td colspan="5" class="p-6 text-center text-emerald-400 font-mono">DTC Fault Memory Successfully Cleared.</td></tr>`;
+            const r = await obd('04');
+            if (hexLines(r).some(l => l.startsWith('44'))) dtcMessage((ELM.port ? 'Clear command accepted by the ECU.' : 'Simulator only: nothing was sent to a vehicle.') + ' Press SCAN CODES to verify.', 'text-emerald-400');
+            else dtcMessage('The ECU did not accept the clear command (' + r + '). The engine usually must be OFF with the ignition ON.', 'text-amber-400');
         }
 
         // --- DPF REGENERATION (simulated) ---
@@ -1768,13 +1798,13 @@
             const c = cmd.replace(/\s/g, '').toUpperCase();
             const asc = t => [...t].map(x => hx(x.charCodeAt(0))).join('');
             const T = { ATDPN:'A6', ATRV:'13.8V', ATZ:'ELM327 v1.5 (simulated)', '0100':'4100BE3FB813', '0120':'412000000001', '0140':'414040000000',
-                '0101':'41018207E504', '03':'43020133 0420'.replace(' ',''), '07':'470101 71'.replace(' ',''), '0A':'4A00', '04':'44', '0801':'4801',
+                '0101':'41010007E500', '03':'4300', '07':'4700', '0A':'4A00', '04':'44', '0801':'4801',
                 '0900':'490054400000', '0902':'490201'+asc('1G1YY25U965123456'), '0904':'490401'+asc('ECM-DEMO-0001-A1'), '0906':'4906010011AA22',
                 '0600':'4600C0000000', '0601':'46018 00B003E0000005A'.replace(' ',''), '0602':'46028 10B0020000000 50'.replace(' ','') };
             if (T[c]) return T[c];
             let m = c.match(/^01([0-9A-F]{2})$/); if (m && MOCK_PID[m[1]]) return '41' + m[1] + MOCK_PID[m[1]];
             m = c.match(/^02([0-9A-F]{2})00$/);
-            if (m && m[1] === '02') return '4202000133';
+            if (m && m[1] === '02') return '4202000000';
             if (m && MOCK_PID[m[1]]) return '42' + m[1] + '00' + MOCK_PID[m[1]];
             if (c.startsWith('AT')) return 'OK';
             return 'NO DATA';
@@ -1853,7 +1883,7 @@
         }
         let liveRun = false;
         function applyPid(p, b) {
-            const t = telemetry;
+            const t = telemetry; measured.add(p);
             if (p === '0C') t.rpm = Math.round((b[0] * 256 + b[1]) / 4);
             else if (p === '0D') t.speed = b[0];
             else if (p === '0B') t.boost = Math.max(0, +((b[0] - 101.3) / 100).toFixed(2));
@@ -1867,7 +1897,7 @@
         async function startRealLoop() {
             stopSimulationLoop(); liveRun = true;
             const sup = await supportedPids();
-            const want = ['0C','0D','05','11','0B','42'].filter(p => sup.includes(p));
+            const want = ['0C','0D','05','11','0B','42','10'].filter(p => sup.includes(p));
             logTerminal('[ELM] Live PIDs: ' + (want.join(' ') || 'none supported'));
             while (liveRun && ELM.port) {
                 for (const p of want) {
@@ -1889,6 +1919,7 @@
             setConnectionStatus('CONNECTING', 'Initialising ELM327...');
             try {
                 await openFn();
+                measured.clear();
                 logTerminal('[ELM] Link open: ' + label);
                 const z = await ELM.send('ATZ', 3000);
                 if (!/ELM|OK/i.test(z)) throw new Error('Adapter did not answer ATZ (' + z + ').' + (ELM.kind === 'serial' ? ' Try another baud rate.' : ' Move closer or reconnect.'));
