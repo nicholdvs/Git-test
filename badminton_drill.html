@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Half Badminton Court Shuttle Trainer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+
+        /* Big Red Dot Shuttle Landing Indicator Animations */
+        @keyframes redDotPulse {
+            0% {
+                transform: translate(-50%, -50%) scale(0.3);
+                opacity: 0.2;
+                box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.9);
+            }
+            50% {
+                transform: translate(-50%, -50%) scale(1.25);
+                opacity: 1;
+                box-shadow: 0 0 30px 12px rgba(239, 68, 68, 0.8);
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(1);
+                opacity: 1;
+                box-shadow: 0 0 20px 6px rgba(239, 68, 68, 0.7);
+            }
+        }
+
+        @keyframes redRipple {
+            0% {
+                width: 0px;
+                height: 0px;
+                opacity: 0.9;
+                border: 3px solid #ef4444;
+            }
+            100% {
+                width: 140px;
+                height: 140px;
+                opacity: 0;
+                border: 1px solid #f87171;
+            }
+        }
+
+        .red-dot-animated {
+            animation: redDotPulse 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        .ripple-red {
+            position: absolute;
+            border-radius: 50%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            animation: redRipple 0.65s ease-out forwards;
+        }
+
+        /* Animated SVG Flight Arc Line */
+        .flight-path {
+            stroke-dasharray: 8 6;
+            animation: dash 1s linear infinite;
+        }
+
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -28;
+            }
+        }
+
+        /* Mobile Court Fullscreen Mode styling */
+        .court-fullscreen {
+            position: fixed !important;
+            inset: 0 !important;
+            z-index: 50 !important;
+            max-width: none !important;
+            max-height: none !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            border-radius: 0 !important;
+            border: none !important;
+            padding: 1rem !important;
+            background-color: #020617 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            justify-content: center !important;
+            align-items: center !important;
+        }
+
+        /* Court Glow Effect */
+        .court-glow {
+            box-shadow: 0 0 35px rgba(16, 185, 129, 0.15);
+        }
+
+        .active-target {
+            box-shadow: 0 0 20px rgba(239, 68, 68, 0.8);
+        }
+
+        /* Smooth transition for Player Avatar movement */
+        #player-avatar {
+            transition: top 0.4s ease-out, left 0.4s ease-out;
+        }
+
+        /* Shot Callout Banner Pulse */
+        @keyframes calloutFade {
+            0% { opacity: 0; transform: translateY(-8px) scale(0.95); }
+            15% { opacity: 1; transform: translateY(0) scale(1); }
+            85% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-4px) scale(0.98); }
+        }
+
+        .callout-anim {
+            animation: calloutFade 1.2s ease-out forwards;
+        }
+
+        /* Custom Scrollbar for Logs */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between p-4 md:p-6 text-slate-100">
+
+    <!-- Header & Navigation -->
+    <header class="max-w-7xl mx-auto w-full mb-6 flex flex-col md:flex-row justify-between items-center gap-4 border-b border-slate-800 pb-4">
+        <div class="flex items-center gap-3">
+            <div class="bg-emerald-500/20 p-3 rounded-xl border border-emerald-500/30 text-emerald-400">
+                <i class="fa-solid fa-table-tennis-paddle-ball text-2xl"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+                    Half Badminton Court Visualizer
+                    <span class="text-xs bg-emerald-500/20 text-emerald-400 px-2.5 py-0.5 rounded-full font-semibold border border-emerald-500/30">Interactive Drill</span>
+                </h1>
+                <p class="text-xs text-slate-400">Mock shuttle landing sequence & pace trainer</p>
+            </div>
+        </div>
+        
+        <!-- Live Quick Stats -->
+        <div class="flex items-center gap-4 bg-slate-900/80 px-4 py-2 rounded-xl border border-slate-800">
+            <div class="text-center px-2">
+                <div class="text-xs text-slate-400 uppercase font-semibold">Total Hits</div>
+                <div id="stat-hits" class="text-xl font-bold text-emerald-400">0</div>
+            </div>
+            <div class="h-8 w-px bg-slate-800"></div>
+            <div class="text-center px-2">
+                <div class="text-xs text-slate-400 uppercase font-semibold">Current Pace</div>
+                <div id="stat-pace" class="text-xl font-bold text-sky-400">1.2s</div>
+            </div>
+            <div class="h-8 w-px bg-slate-800"></div>
+            <div class="text-center px-2">
+                <div class="text-xs text-slate-400 uppercase font-semibold">Active Zone</div>
+                <div id="stat-zone" class="text-sm font-bold text-amber-400 mt-1">Ready</div>
+            </div>
+            <div class="h-8 w-px bg-slate-800"></div>
+            <!-- Court Fullscreen Button -->
+            <button onclick="toggleCourtFullscreen()" title="Maximize Court View" class="p-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold transition flex items-center gap-2 text-xs">
+                <i id="fullscreen-court-icon" class="fa-solid fa-expand text-sm"></i>
+                <span class="hidden sm:inline">Court Fullscreen</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-6 items-start flex-grow">
+        
+        <!-- LEFT PANEL: Interactive Controls & Configuration -->
+        <div class="lg:col-span-4 flex flex-col gap-5 bg-slate-900/60 p-5 rounded-2xl border border-slate-800 backdrop-blur-sm">
+            
+            <!-- Controls Section -->
+            <div>
+                <h2 class="text-sm font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-emerald-400"></i> Rally Controls
+                </h2>
+                <div class="grid grid-cols-2 gap-3">
+                    <button id="btn-toggle" onclick="toggleDrill()" class="flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-200 shadow-lg shadow-emerald-900/30">
+                        <i id="btn-toggle-icon" class="fa-solid fa-play"></i>
+                        <span id="btn-toggle-text">Start Rally</span>
+                    </button>
+                    <button onclick="resetDrill()" class="flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold py-3 px-4 rounded-xl transition duration-200 border border-slate-700">
+                        <i class="fa-solid fa-rotate-right"></i>
+                        <span>Reset</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Realistic Rally Speed Mode Presets -->
+            <div class="bg-slate-950/50 p-4 rounded-xl border border-slate-800/80 space-y-3">
+                <div class="flex items-center justify-between">
+                    <label class="text-xs font-bold text-amber-400 flex items-center gap-2">
+                        <i class="fa-solid fa-bolt"></i> Dynamic Rally Speed
+                    </label>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="dynamic-rally-toggle" checked onchange="toggleDynamicRally(this.checked)" class="sr-only peer">
+                        <div class="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+                    </label>
+                </div>
+
+                <!-- Skill Level Presets -->
+                <div id="preset-controls" class="space-y-2">
+                    <span class="text-[11px] text-slate-400 font-medium">Rally Pace Level:</span>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button id="preset-pro" onclick="setPreset('pro')" class="preset-btn py-1.5 text-[11px] font-bold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 transition">Elite Pro</button>
+                        <button id="preset-club" onclick="setPreset('club')" class="preset-btn py-1.5 text-[11px] font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 transition">Adv. Club</button>
+                        <button id="preset-intermediate" onclick="setPreset('intermediate')" class="preset-btn py-1.5 text-[11px] font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 transition">Intermediate</button>
+                    </div>
+                </div>
+
+                <!-- Manual Speed Slider Override -->
+                <div id="manual-slider-container" class="opacity-50 transition">
+                    <div class="flex justify-between items-center mb-1">
+                        <label for="pace-slider" class="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-gauge-high text-sky-400"></i> Manual Pace Base
+                        </label>
+                        <span id="pace-display" class="text-xs font-bold bg-sky-500/20 text-sky-300 px-2 py-0.5 rounded border border-sky-500/30">1200 ms</span>
+                    </div>
+                    <input id="pace-slider" type="range" min="300" max="3000" step="100" value="1200" oninput="updatePace(this.value)" class="w-full accent-emerald-500 bg-slate-800 rounded-lg h-2 cursor-pointer">
+                </div>
+            </div>
+
+            <!-- Sequence Mode Selection -->
+            <div>
+                <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Rally Pattern Generator</h3>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    <button id="mode-rally" onclick="setMode('rally')" class="mode-btn py-2 text-xs font-medium rounded-lg bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition font-bold">Singles Rally</button>
+                    <button id="mode-corners" onclick="setMode('corners')" class="mode-btn py-2 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-750 transition">4 Corners</button>
+                    <button id="mode-all" onclick="setMode('all')" class="mode-btn py-2 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-750 transition">Full Loop</button>
+                    <button id="mode-random" onclick="setMode('random')" class="mode-btn py-2 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-750 transition">Random</button>
+                </div>
+            </div>
+
+            <!-- Visual Toggles -->
+            <div class="grid grid-cols-2 gap-2 bg-slate-950/40 p-3 rounded-xl border border-slate-800/60 text-xs">
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-route text-sky-400"></i> Flight Arc
+                    </span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="arc-toggle" checked class="sr-only peer">
+                        <div class="w-7 h-4 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-sky-500"></div>
+                    </label>
+                </div>
+                <div class="flex items-center justify-between">
+                    <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-volume-high text-amber-400"></i> Audio
+                    </span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="sound-toggle" checked class="sr-only peer">
+                        <div class="w-7 h-4 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500"></div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Target Zones Legend -->
+            <div>
+                <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Target Zones Legend</h3>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                        <span class="text-slate-300">Front Left (FL)</span>
+                    </div>
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                        <span class="text-slate-300">Front Right (FR)</span>
+                    </div>
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                        <span class="text-slate-300">Mid Left (ML)</span>
+                    </div>
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>
+                        <span class="text-slate-300">Mid Right (MR)</span>
+                    </div>
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
+                        <span class="text-slate-300">Back Left (BL)</span>
+                    </div>
+                    <div class="p-2 bg-slate-950/40 rounded-lg border border-slate-800 flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
+                        <span class="text-slate-300">Back Right (BR)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Target Zones Checkboxes (Replaces History Log) -->
+            <div class="flex-grow flex flex-col bg-slate-950/50 p-4 rounded-xl border border-slate-800/80">
+                <div class="flex justify-between items-center mb-3">
+                    <h3 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+                        <i class="fa-solid fa-bullseye text-emerald-400"></i> Active Target Zones
+                    </h3>
+                    <div class="flex items-center gap-2">
+                        <button onclick="toggleAllZones(true)" class="text-[10px] text-emerald-400 hover:text-emerald-300 font-semibold transition">Select All</button>
+                        <span class="text-slate-600">|</span>
+                        <button onclick="toggleAllZones(false)" class="text-[10px] text-slate-400 hover:text-slate-300 transition">Deselect All</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-FL" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Front Left (FL)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-FR" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Front Right (FR)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-ML" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Mid Left (ML)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-MR" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Mid Right (MR)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-BL" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Back Left (BL)</span>
+                    </label>
+                    <label class="flex items-center gap-2.5 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input type="checkbox" id="zone-cb-BR" checked onchange="onZoneCheckboxChange()" class="accent-emerald-500 w-4 h-4 rounded cursor-pointer">
+                        <span class="font-medium text-slate-200">Back Right (BR)</span>
+                    </label>
+                </div>
+                <div id="zone-error-msg" class="hidden mt-2 text-[11px] text-amber-400 font-medium text-center">
+                    <i class="fa-solid fa-triangle-exclamation mr-1"></i> Please check at least one target zone!
+                </div>
+            </div>
+
+        </div>
+
+        <!-- RIGHT PANEL: Visual Half Badminton Court Canvas -->
+        <div class="lg:col-span-8 flex flex-col items-center justify-center">
+            
+            <div id="court-panel-container" class="relative w-full max-w-[620px] bg-slate-900 p-4 md:p-6 rounded-2xl border border-slate-800 shadow-2xl court-glow transition-all duration-300">
+                
+                <!-- Floating Overlay Controls (Visible during Court Fullscreen Mode) -->
+                <div id="fullscreen-overlay-bar" class="hidden absolute top-4 left-4 right-4 z-40 flex items-center justify-between bg-slate-950/90 backdrop-blur-md px-4 py-2.5 rounded-xl border border-slate-800 shadow-xl">
+                    <div class="flex items-center gap-3">
+                        <button id="fs-btn-toggle" onclick="toggleDrill()" class="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5">
+                            <i id="fs-btn-toggle-icon" class="fa-solid fa-play"></i>
+                            <span id="fs-btn-toggle-text">Start</span>
+                        </button>
+                        <button onclick="resetDrill()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded-lg font-semibold text-xs border border-slate-700">
+                            Reset
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2 text-xs">
+                        <span class="text-slate-400">Preset:</span>
+                        <span id="fs-preset-label" class="font-bold text-amber-400">Elite Pro</span>
+                    </div>
+
+                    <button onclick="toggleCourtFullscreen()" class="bg-slate-800 hover:bg-slate-700 text-slate-300 p-2 rounded-lg text-xs border border-slate-700" title="Exit Fullscreen">
+                        <i class="fa-solid fa-compress"></i>
+                    </button>
+                </div>
+
+                <!-- Green Half Badminton Court Container -->
+                <div id="badminton-court" class="relative w-full aspect-[61/67] bg-emerald-700 rounded-xl border-4 border-white shadow-2xl overflow-hidden select-none">
+                    
+                    <!-- SVG Flight Path Layer -->
+                    <svg class="absolute inset-0 w-full h-full pointer-events-none z-10 overflow-visible" viewBox="0 0 610 670">
+                        <path id="svg-flight-arc" class="flight-path" d="" fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" opacity="0" />
+                    </svg>
+
+                    <!-- Badminton Lines Layer (Standard Scale) -->
+                    <div class="absolute inset-0 pointer-events-none">
+                        <!-- Net Line (Top Border) -->
+                        <div class="absolute top-0 left-0 right-0 h-2 bg-slate-100/90 shadow-md"></div>
+                        
+                        <!-- Short Service Line (approx 1.98m from net -> ~30% height) -->
+                        <div class="absolute top-[29.5%] left-0 right-0 h-1 bg-white"></div>
+                        
+                        <!-- Center Line (from short service line to baseline) -->
+                        <div class="absolute top-[29.5%] bottom-0 left-1/2 w-1 bg-white -translate-x-1/2"></div>
+                        
+                        <!-- Singles Sidelines (left & right inside lines) -->
+                        <div class="absolute top-0 bottom-0 left-[7.5%] w-1 bg-white/90"></div>
+                        <div class="absolute top-0 bottom-0 right-[7.5%] w-1 bg-white/90"></div>
+                        
+                        <!-- Long Service Line for Doubles (Rear line) -->
+                        <div class="absolute bottom-[11.2%] left-0 right-0 h-1 bg-white/90"></div>
+
+                        <!-- Court Texture Effect -->
+                        <div class="absolute inset-0 bg-[radial-gradient(#10b981_1px,transparent_1px)] [background-size:16px_16px] opacity-25"></div>
+                    </div>
+
+                    <!-- Target Zones Click Targets (FL, FR, ML, MR, BL, BR) -->
+                    <!-- Front Left (FL) -->
+                    <div id="target-FL" onclick="triggerManualHit('FL')" class="target-zone absolute top-[15%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-emerald-300/60 bg-emerald-950/40 hover:bg-emerald-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-emerald-200 group-hover:scale-110 transition">FL</span>
+                        </div>
+                    </div>
+
+                    <!-- Front Right (FR) -->
+                    <div id="target-FR" onclick="triggerManualHit('FR')" class="target-zone absolute top-[15%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-emerald-300/60 bg-emerald-950/40 hover:bg-emerald-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-emerald-200 group-hover:scale-110 transition">FR</span>
+                        </div>
+                    </div>
+
+                    <!-- Mid Left (ML) -->
+                    <div id="target-ML" onclick="triggerManualHit('ML')" class="target-zone absolute top-[50%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-sky-300/60 bg-sky-950/40 hover:bg-sky-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-sky-200 group-hover:scale-110 transition">ML</span>
+                        </div>
+                    </div>
+
+                    <!-- Mid Right (MR) -->
+                    <div id="target-MR" onclick="triggerManualHit('MR')" class="target-zone absolute top-[50%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-sky-300/60 bg-sky-950/40 hover:bg-sky-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-sky-200 group-hover:scale-110 transition">MR</span>
+                        </div>
+                    </div>
+
+                    <!-- Back Left (BL) -->
+                    <div id="target-BL" onclick="triggerManualHit('BL')" class="target-zone absolute top-[90%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-purple-300/60 bg-purple-950/40 hover:bg-purple-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-purple-200 group-hover:scale-110 transition">BL</span>
+                        </div>
+                    </div>
+
+                    <!-- Back Right (BR) -->
+                    <div id="target-BR" onclick="triggerManualHit('BR')" class="target-zone absolute top-[90%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-20">
+                        <div class="w-12 h-12 md:w-14 md:h-14 rounded-full border-2 border-dashed border-purple-300/60 bg-purple-950/40 hover:bg-purple-500/30 flex items-center justify-center transition duration-200">
+                            <span class="text-xs font-black text-purple-200 group-hover:scale-110 transition">BR</span>
+                        </div>
+                    </div>
+
+                    <!-- PLAYER AVATAR DOT (Yellow/Cyan Dot Base) -->
+                    <div id="player-avatar" class="absolute z-25 -translate-x-1/2 -translate-y-1/2 pointer-events-none transition-all duration-300" style="top: 60%; left: 50%;">
+                        <div class="relative flex items-center justify-center">
+                            <div class="w-8 h-8 md:w-9 md:h-9 rounded-full bg-amber-400 border-2 border-white shadow-xl flex items-center justify-center text-slate-950 font-black text-[11px] ring-4 ring-amber-400/30">
+                                P
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SHUTTLE LANDING INDICATOR (BIG RED DOT) -->
+                    <div id="shuttle-indicator" class="absolute z-30 hidden pointer-events-none" style="top: 15%; left: 15%;">
+                        <div class="relative">
+                            <!-- Expanding Ripple -->
+                            <div class="ripple-red"></div>
+                            <!-- Big Red Dot -->
+                            <div class="red-dot-animated w-9 h-9 md:w-11 md:h-11 rounded-full bg-red-600 border-2 border-white shadow-2xl flex items-center justify-center">
+                                <div class="w-3.5 h-3.5 rounded-full bg-white shadow-inner"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <!-- Bottom Helper Label -->
+                <div class="mt-3 text-center text-xs text-slate-400 font-medium">
+                    <i class="fa-solid fa-hand-pointer text-emerald-400 mr-1"></i> Tap any zone marker to manually test movement
+                </div>
+
+            </div>
+
+        </div>
+
+    </main>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // --- Court Zone Coordinates Configuration ---
+        const ZONES = {
+            'FL': { name: 'Front Left', top: 15, left: 15, color: 'text-emerald-400', shotType: 'Drop / Net Lift' },
+            'FR': { name: 'Front Right', top: 15, left: 85, color: 'text-emerald-400', shotType: 'Net Kill / Hairpin' },
+            'ML': { name: 'Mid Left', top: 50, left: 15, color: 'text-sky-400', shotType: 'Flat Drive' },
+            'MR': { name: 'Mid Right', top: 50, left: 85, color: 'text-sky-400', shotType: 'Body Drive' },
+            'BL': { name: 'Back Left', top: 90, left: 15, color: 'text-purple-400', shotType: 'Attacking Clear' },
+            'BR': { name: 'Back Right', top: 90, left: 85, color: 'text-purple-400', shotType: 'Crosscourt Smash' }
+        };
+
+        const PRESETS = {
+            'pro': { label: 'Elite Pro', mult: 0.65, minMs: 650, maxMs: 1100 },
+            'club': { label: 'Adv. Club', mult: 1.0, minMs: 950, maxMs: 1500 },
+            'intermediate': { label: 'Intermediate', mult: 1.45, minMs: 1400, maxMs: 2100 }
+        };
+
+        const RALLY_PATTERNS = [
+            ['BL', 'FR', 'BR', 'FL', 'ML', 'BR'],
+            ['BR', 'FL', 'BL', 'MR', 'FR', 'BL'],
+            ['FL', 'BL', 'FR', 'BR', 'ML', 'FL'],
+            ['ML', 'MR', 'BL', 'FL', 'BR', 'FR']
+        ];
+
+        const FOUR_CORNERS = ['FL', 'FR', 'BL', 'BR'];
+        const ALL_ZONES = ['FL', 'FR', 'ML', 'MR', 'BL', 'BR'];
+        const BASE_POSITION = { top: 60, left: 50 };
+
+        // State Variables
+        let isRunning = false;
+        let isCourtFullscreen = false;
+        let isDynamicRally = true;
+        let activePreset = 'pro';
+        let paceMs = 1200;
+        let currentSequenceMode = 'rally';
+        let rallyPatternIndex = 0;
+        let rallyStepIndex = 0;
+        let timerId = null;
+        let playerReturnTimeout = null;
+        let totalHitsCount = 0;
+        let audioCtx = null;
+        let previousZoneKey = 'BL';
+
+        // DOM Elements
+        const shuttleIndicator = document.getElementById('shuttle-indicator');
+        const playerAvatar = document.getElementById('player-avatar');
+        const btnToggleText = document.getElementById('btn-toggle-text');
+        const btnToggleIcon = document.getElementById('btn-toggle-icon');
+        const btnToggle = document.getElementById('btn-toggle');
+        const paceSlider = document.getElementById('pace-slider');
+        const paceDisplay = document.getElementById('pace-display');
+        const statHits = document.getElementById('stat-hits');
+        const statPace = document.getElementById('stat-pace');
+        const statZone = document.getElementById('stat-zone');
+        const statShotType = document.getElementById('stat-shot-type');
+        const soundToggle = document.getElementById('sound-toggle');
+        const arcToggle = document.getElementById('arc-toggle');
+        const dynamicRallyToggle = document.getElementById('dynamic-rally-toggle');
+        const courtPanelContainer = document.getElementById('court-panel-container');
+        const fullscreenOverlayBar = document.getElementById('fullscreen-overlay-bar');
+        const fullscreenCourtIcon = document.getElementById('fullscreen-court-icon');
+        const fsBtnToggleText = document.getElementById('fs-btn-toggle-text');
+        const fsBtnToggleIcon = document.getElementById('fs-btn-toggle-icon');
+        const fsBtnToggle = document.getElementById('fs-btn-toggle');
+        const fsPresetLabel = document.getElementById('fs-preset-label');
+        const svgFlightArc = document.getElementById('svg-flight-arc');
+        const presetControls = document.getElementById('preset-controls');
+        const manualSliderContainer = document.getElementById('manual-slider-container');
+        const zoneErrorMsg = document.getElementById('zone-error-msg');
+
+        // Helper to get array of checked/enabled target zones
+        function getEnabledZones() {
+            return ALL_ZONES.filter(z => {
+                const cb = document.getElementById(`zone-cb-${z}`);
+                return cb ? cb.checked : true;
+            });
+        }
+
+        // Zone Checkbox Change Handlers
+        function onZoneCheckboxChange() {
+            const enabled = getEnabledZones();
+            if (enabled.length === 0) {
+                if (zoneErrorMsg) zoneErrorMsg.classList.remove('hidden');
+                if (isRunning) pauseDrill();
+            } else {
+                if (zoneErrorMsg) zoneErrorMsg.classList.add('hidden');
+            }
+        }
+
+        function toggleAllZones(selectAll) {
+            ALL_ZONES.forEach(z => {
+                const cb = document.getElementById(`zone-cb-${z}`);
+                if (cb) cb.checked = selectAll;
+            });
+            onZoneCheckboxChange();
+        }
+
+        // Calculate Shot Pace Interval
+        function calculateRallyShotDuration(fromKey, toKey) {
+            if (!isDynamicRally) return paceMs;
+
+            const fromPos = ZONES[fromKey] ? ZONES[fromKey] : BASE_POSITION;
+            const toPos = ZONES[toKey];
+
+            const dx = toPos.left - fromPos.left;
+            const dy = toPos.top - fromPos.top;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            let baseShotTime = 1200;
+            if (toKey === 'BL' || toKey === 'BR') {
+                baseShotTime = (toPos.top > 70) ? 1550 : 1300;
+            } else if (toKey === 'FL' || toKey === 'FR') {
+                baseShotTime = (dist > 50) ? 1250 : 950;
+            } else if (toKey === 'ML' || toKey === 'MR') {
+                baseShotTime = 850;
+            }
+
+            const presetConfig = PRESETS[activePreset] || PRESETS['pro'];
+            let calculatedMs = Math.round(baseShotTime * presetConfig.mult);
+
+            return Math.max(presetConfig.minMs, Math.min(presetConfig.maxMs, calculatedMs));
+        }
+
+        // Toggle Dynamic Rally Mode
+        function toggleDynamicRally(enabled) {
+            isDynamicRally = enabled;
+            if (enabled) {
+                presetControls.classList.remove('opacity-40', 'pointer-events-none');
+                manualSliderContainer.classList.add('opacity-50');
+            } else {
+                presetControls.classList.add('opacity-40', 'pointer-events-none');
+                manualSliderContainer.classList.remove('opacity-50');
+            }
+        }
+
+        // Set Skill Preset
+        function setPreset(presetKey) {
+            activePreset = presetKey;
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.className = "preset-btn py-1.5 text-[11px] font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 transition";
+            });
+
+            const activeBtn = document.getElementById(`preset-${presetKey}`);
+            if (activeBtn) {
+                activeBtn.className = "preset-btn py-1.5 text-[11px] font-bold rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 transition";
+            }
+
+            if (fsPresetLabel && PRESETS[presetKey]) {
+                fsPresetLabel.textContent = PRESETS[presetKey].label;
+            }
+        }
+
+        // Toggle Fullscreen View
+        function toggleCourtFullscreen() {
+            isCourtFullscreen = !isCourtFullscreen;
+            if (isCourtFullscreen) {
+                courtPanelContainer.classList.add('court-fullscreen');
+                fullscreenOverlayBar.classList.remove('hidden');
+                fullscreenCourtIcon.className = "fa-solid fa-compress";
+                if (document.documentElement.requestFullscreen && window.innerWidth <= 768) {
+                    document.documentElement.requestFullscreen().catch(() => {});
+                }
+            } else {
+                courtPanelContainer.classList.remove('court-fullscreen');
+                fullscreenOverlayBar.classList.add('hidden');
+                fullscreenCourtIcon.className = "fa-solid fa-expand";
+                if (document.exitFullscreen && document.fullscreenElement) {
+                    document.exitFullscreen().catch(() => {});
+                }
+            }
+        }
+
+        // Web Audio Synthesizer
+        function playImpactSound() {
+            if (!soundToggle || !soundToggle.checked) return;
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(320, audioCtx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.08);
+
+                gain.gain.setValueAtTime(0.8, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.08);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.08);
+            } catch (e) {
+                console.warn("Audio Context error:", e);
+            }
+        }
+
+        // Draw Flight Arc Line
+        function drawFlightArc(fromKey, toKey) {
+            if (!arcToggle || !arcToggle.checked || !svgFlightArc) {
+                if (svgFlightArc) svgFlightArc.setAttribute('opacity', '0');
+                return;
+            }
+
+            const fromPos = ZONES[fromKey] || BASE_POSITION;
+            const toPos = ZONES[toKey];
+
+            const x1 = (fromPos.left / 100) * 610;
+            const y1 = (fromPos.top / 100) * 670;
+            const x2 = (toPos.left / 100) * 610;
+            const y2 = (toPos.top / 100) * 670;
+
+            const cx = (x1 + x2) / 2 + (x1 < x2 ? -40 : 40);
+            const cy = Math.min(y1, y2) - 60;
+
+            svgFlightArc.setAttribute('d', `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`);
+            svgFlightArc.setAttribute('opacity', '0.85');
+        }
+
+        // Return Player Avatar to Central Base
+        function returnPlayerToBase() {
+            if (playerAvatar) {
+                playerAvatar.style.top = BASE_POSITION.top + '%';
+                playerAvatar.style.left = BASE_POSITION.left + '%';
+            }
+        }
+
+        // Execute Next Step in Sequence
+        function executeNextLanding() {
+            const enabledZones = getEnabledZones();
+            if (enabledZones.length === 0) {
+                pauseDrill();
+                if (zoneErrorMsg) zoneErrorMsg.classList.remove('hidden');
+                return;
+            }
+
+            let nextZoneKey;
+
+            if (currentSequenceMode === 'rally') {
+                // Find next candidate from rally patterns that is currently checked
+                let attempts = 0;
+                do {
+                    const currentPattern = RALLY_PATTERNS[rallyPatternIndex % RALLY_PATTERNS.length];
+                    candidate = currentPattern[rallyStepIndex % currentPattern.length];
+                    rallyStepIndex++;
+                    if (rallyStepIndex >= currentPattern.length) {
+                        rallyStepIndex = 0;
+                        rallyPatternIndex++;
+                    }
+                    attempts++;
+                } while (!enabledZones.includes(candidate) && attempts < 20);
+
+                nextZoneKey = enabledZones.includes(candidate) ? candidate : enabledZones[Math.floor(Math.random() * enabledZones.length)];
+            } else if (currentSequenceMode === 'corners') {
+                const cornerEnabled = FOUR_CORNERS.filter(z => enabledZones.includes(z));
+                const activePool = cornerEnabled.length > 0 ? cornerEnabled : enabledZones;
+                nextZoneKey = activePool[rallyStepIndex % activePool.length];
+                rallyStepIndex++;
+            } else if (currentSequenceMode === 'random') {
+                const randIndex = Math.floor(Math.random() * enabledZones.length);
+                nextZoneKey = enabledZones[randIndex];
+            } else { // 'all' mode
+                nextZoneKey = enabledZones[rallyStepIndex % enabledZones.length];
+                rallyStepIndex++;
+            }
+
+            const currentRallyPace = calculateRallyShotDuration(previousZoneKey, nextZoneKey);
+            renderLandingAtZone(nextZoneKey, currentRallyPace);
+            previousZoneKey = nextZoneKey;
+
+            if (isRunning) {
+                if (timerId) clearTimeout(timerId);
+                timerId = setTimeout(executeNextLanding, currentRallyPace);
+            }
+        }
+
+        // Trigger manual hit on target tap
+        function triggerManualHit(zoneKey) {
+            const currentRallyPace = calculateRallyShotDuration(previousZoneKey, zoneKey);
+            renderLandingAtZone(zoneKey, currentRallyPace);
+            previousZoneKey = zoneKey;
+        }
+
+        // Toggle Drill Start/Pause
+        function toggleDrill() {
+            if (isRunning) {
+                pauseDrill();
+            } else {
+                startDrill();
+            }
+        }
+
+        function startDrill() {
+            const enabledZones = getEnabledZones();
+            if (enabledZones.length === 0) {
+                if (zoneErrorMsg) zoneErrorMsg.classList.remove('hidden');
+                return;
+            }
+            if (zoneErrorMsg) zoneErrorMsg.classList.add('hidden');
+
+            isRunning = true;
+            btnToggleText.textContent = "Pause Rally";
+            btnToggleIcon.className = "fa-solid fa-pause";
+            btnToggle.className = "flex items-center justify-center gap-2 bg-amber-600 hover:bg-amber-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-200 shadow-lg shadow-amber-900/30";
+
+            if (fsBtnToggleText) {
+                fsBtnToggleText.textContent = "Pause";
+                fsBtnToggleIcon.className = "fa-solid fa-pause";
+                fsBtnToggle.className = "bg-amber-600 hover:bg-amber-500 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5";
+            }
+
+            executeNextLanding();
+        }
+
+        function pauseDrill() {
+            isRunning = false;
+            btnToggleText.textContent = "Start Rally";
+            btnToggleIcon.className = "fa-solid fa-play";
+            btnToggle.className = "flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-3 px-4 rounded-xl transition duration-200 shadow-lg shadow-emerald-900/30";
+
+            if (fsBtnToggleText) {
+                fsBtnToggleText.textContent = "Start";
+                fsBtnToggleIcon.className = "fa-solid fa-play";
+                fsBtnToggle.className = "bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5";
+            }
+
+            if (timerId) {
+                clearTimeout(timerId);
+                timerId = null;
+            }
+        }
+
+        function resetDrill() {
+            pauseDrill();
+            rallyStepIndex = 0;
+            rallyPatternIndex = 0;
+            totalHitsCount = 0;
+            previousZoneKey = 'BL';
+            statHits.textContent = "0";
+            statZone.textContent = "Ready";
+            statZone.className = "text-sm font-bold text-amber-400 mt-1";
+            if (statShotType) statShotType.textContent = "--";
+            shuttleIndicator.classList.add('hidden');
+            if (svgFlightArc) svgFlightArc.setAttribute('opacity', '0');
+            returnPlayerToBase();
+
+            document.querySelectorAll('.target-zone > div').forEach(el => {
+                el.classList.remove('active-target');
+            });
+        }
+
+        // Display Red Dot Landing & Move Player Avatar
+        function renderLandingAtZone(zoneKey, currentShotPace) {
+            const zone = ZONES[zoneKey];
+            if (!zone) return;
+
+            totalHitsCount++;
+            statHits.textContent = totalHitsCount;
+
+            const formattedSec = `${(currentShotPace / 1000).toFixed(1)}s`;
+            statPace.textContent = formattedSec;
+            if (statShotType) statShotType.textContent = zone.shotType.split('/')[0];
+
+            statZone.textContent = zone.name;
+            statZone.className = `text-sm font-bold mt-1 ${zone.color}`;
+
+            drawFlightArc(previousZoneKey, zoneKey);
+
+            if (playerAvatar) {
+                const moveSpeedSec = Math.max(0.12, Math.min(0.35, (currentShotPace / 1000) * 0.3)).toFixed(2);
+                playerAvatar.style.transition = `top ${moveSpeedSec}s ease-out, left ${moveSpeedSec}s ease-out`;
+                playerAvatar.style.top = zone.top + '%';
+                playerAvatar.style.left = zone.left + '%';
+            }
+
+            if (playerReturnTimeout) clearTimeout(playerReturnTimeout);
+            const returnDelay = Math.max(200, Math.min(650, currentShotPace * 0.45));
+            playerReturnTimeout = setTimeout(returnPlayerToBase, returnDelay);
+
+            shuttleIndicator.style.top = zone.top + '%';
+            shuttleIndicator.style.left = zone.left + '%';
+            
+            shuttleIndicator.classList.remove('hidden');
+            const innerRedDot = shuttleIndicator.querySelector('.red-dot-animated');
+            const innerRipple = shuttleIndicator.querySelector('.ripple-red');
+
+            if (innerRedDot) {
+                innerRedDot.style.animation = 'none';
+                innerRedDot.offsetHeight;
+                innerRedDot.style.animation = 'redDotPulse 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards';
+            }
+            if (innerRipple) {
+                innerRipple.style.animation = 'none';
+                innerRipple.offsetHeight;
+                innerRipple.style.animation = 'redRipple 0.65s ease-out forwards';
+            }
+
+            document.querySelectorAll('.target-zone > div').forEach(el => {
+                el.classList.remove('active-target');
+            });
+            const activeTargetEl = document.querySelector(`#target-${zoneKey} > div`);
+            if (activeTargetEl) {
+                activeTargetEl.classList.add('active-target');
+            }
+
+            playImpactSound();
+        }
+
+        // Pace Slider Adjustment
+        function updatePace(val) {
+            paceMs = parseInt(val);
+            const formattedSec = `${(paceMs / 1000).toFixed(1)}s`;
+            paceDisplay.textContent = `${paceMs} ms`;
+            statPace.textContent = formattedSec;
+            if (paceSlider) paceSlider.value = val;
+        }
+
+        // Change Sequence Modes
+        function setMode(mode) {
+            currentSequenceMode = mode;
+            rallyStepIndex = 0;
+            rallyPatternIndex = 0;
+
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.className = "mode-btn py-2 text-xs font-medium rounded-lg bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-750 transition";
+            });
+
+            const activeBtn = document.getElementById(`mode-${mode}`);
+            if (activeBtn) {
+                activeBtn.className = "mode-btn py-2 text-xs font-medium rounded-lg bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition font-bold";
+            }
+        }
+
+        // Initialize Base State on Load
+        window.onload = function() {
+            returnPlayerToBase();
+            setPreset('pro');
+            toggleDynamicRally(true);
+        };
+    </script>
+</body>
+</html>
