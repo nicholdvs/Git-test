@@ -16,6 +16,7 @@
             background-color: #0b0f17;
             color: #f1f5f9;
             touch-action: manipulation;
+            -webkit-tap-highlight-color: transparent;
         }
 
         /* Mobile Court Fullscreen Mode styling */
@@ -65,6 +66,10 @@
                 top: 0.5rem !important;
                 left: 0.5rem !important;
                 right: 0.5rem !important;
+            }
+            /* Hide bottom mobile bar in landscape auto-fullscreen */
+            #mobile-bottom-bar {
+                display: none !important;
             }
         }
 
@@ -117,8 +122,13 @@
         /* Target Zone Markers */
         .target-zone {
             transition: all 0.2s ease;
+            min-width: 44px;
+            min-height: 44px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
-        .target-zone:hover {
+        .target-zone:hover, .target-zone:active {
             transform: translate(-50%, -50%) scale(1.15);
         }
 
@@ -135,33 +145,139 @@
         }
     </style>
 </head>
-<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-3 md:p-6">
+<body class="min-h-screen bg-slate-950 text-slate-100 flex flex-col justify-between p-3 md:p-6 pb-20 md:pb-6">
 
     <!-- Top Navigation / Header -->
-    <header class="max-w-6xl w-full mx-auto flex items-center justify-between pb-4 border-b border-slate-800">
+    <header class="max-w-6xl w-full mx-auto flex items-center justify-between pb-3 md:pb-4 border-b border-slate-800">
         <div class="flex items-center space-x-3">
-            <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
-                <i class="fa-solid fa-table-tennis-paddle-ball text-slate-950 text-xl"></i>
+            <div class="w-9 h-9 md:w-10 md:h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+                <i class="fa-solid fa-table-tennis-paddle-ball text-slate-950 text-lg md:text-xl"></i>
             </div>
             <div>
-                <h1 class="text-xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-teal-200">
+                <h1 class="text-lg md:text-xl font-extrabold tracking-tight bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-teal-200">
                     Badminton Trainer
                 </h1>
-                <p class="text-xs text-slate-400">Half Court Target Drill Visualizer</p>
+                <p class="text-[10px] md:text-xs text-slate-400">Mobile Half Court Drill Visualizer</p>
             </div>
         </div>
         <div class="flex items-center gap-2">
-            <button onclick="toggleCourtFullscreen()" id="fullscreen-btn" class="px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-500 text-sky-400 text-xs font-semibold flex items-center gap-2 transition">
-                <i class="fa-solid fa-expand"></i> Fullscreen Court
+            <button onclick="toggleCourtFullscreen()" id="fullscreen-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 hover:border-sky-500 text-sky-400 text-xs font-semibold flex items-center gap-1.5 transition">
+                <i class="fa-solid fa-expand"></i> <span class="hidden sm:inline">Fullscreen</span>
             </button>
         </div>
     </header>
 
     <!-- Main Content Container -->
-    <main class="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 my-4 flex-1 items-start">
+    <main class="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 md:gap-6 my-3 md:my-4 flex-1 items-start">
         
-        <!-- Left Side: Interactive Controls (5 cols) -->
-        <section class="lg:col-span-5 space-y-4">
+        <!-- Court Section (Shown on Top in Mobile Layout for Immediate Visibility) -->
+        <section id="court-panel-container" class="order-1 lg:order-2 lg:col-span-7 flex flex-col items-center justify-center relative transition-all duration-300">
+            
+            <!-- Fullscreen Overlay Bar (Visible inside Fullscreen mode) -->
+            <div id="fullscreen-overlay-bar" class="hidden w-full max-w-lg mb-2 items-center justify-between bg-slate-900/90 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-700 shadow-2xl z-50">
+                <div class="flex items-center gap-3">
+                    <button onclick="togglePlay()" class="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
+                        <i id="play-icon-fs" class="fa-solid fa-play"></i>
+                    </button>
+                    <button onclick="resetRally()" class="p-2 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
+                        <i class="fa-solid fa-rotate-left"></i>
+                    </button>
+                </div>
+                <div class="text-xs font-bold text-slate-300">
+                    Pace: <span id="stat-pace" class="text-emerald-400 font-mono">2.0s</span> | Mode: <span id="stat-mode" class="text-amber-400">Singles Rally</span>
+                </div>
+                <button onclick="toggleCourtFullscreen()" id="fullscreen-btn-fs" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sky-400 text-xs font-bold border border-slate-700">
+                    <i class="fa-solid fa-compress"></i> Exit
+                </button>
+            </div>
+
+            <!-- Badminton Court Canvas Wrapper -->
+            <div id="badminton-court" class="relative w-full max-w-[420px] lg:max-w-[480px] aspect-[61/67] bg-emerald-800 border-4 border-slate-100 rounded-2xl court-glow overflow-hidden shadow-2xl">
+                
+                <!-- Court Flooring Texture Lines -->
+                <div class="absolute inset-0 bg-gradient-to-b from-emerald-700 to-emerald-900 opacity-90"></div>
+
+                <!-- SVG Layer for Dynamic Flight Arc Path -->
+                <svg id="flight-path-svg" class="absolute inset-0 w-full h-full pointer-events-none z-10 hidden" viewBox="0 0 100 100" preserveAspectRatio="none">
+                    <path id="flight-arc-path" d="" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2" stroke-linecap="round"/>
+                </svg>
+
+                <!-- Net Area (Top Edge of Half Court) -->
+                <div class="absolute top-0 left-0 right-0 h-4 bg-slate-900/60 border-b-4 border-white flex items-center justify-center z-20">
+                    <span class="text-[9px] font-extrabold tracking-widest text-slate-300 uppercase">NET LINE</span>
+                </div>
+
+                <!-- Short Service Line (At 30% from top) -->
+                <div class="absolute top-[30%] left-0 right-0 h-[3px] bg-white opacity-90 z-0"></div>
+
+                <!-- Center Service Line (From Short Service Line to Baseline) -->
+                <div class="absolute top-[30%] bottom-0 left-[50%] w-[3px] -translate-x-[50%] bg-white opacity-90 z-0"></div>
+
+                <!-- Doubles Long Service Line (At 80% from top) -->
+                <div class="absolute top-[80%] left-0 right-0 h-[2px] bg-white/70 stroke-dash opacity-80 z-0"></div>
+
+                <!-- Singles Sidelines (Inner side boundaries at 8% left/right) -->
+                <div class="absolute top-0 bottom-0 left-[8%] w-[2px] bg-white/60 z-0"></div>
+                <div class="absolute top-0 bottom-0 right-[8%] w-[2px] bg-white/60 z-0"></div>
+
+                <!-- Court Base Center Indicator (Player Home) -->
+                <div class="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-2 border-dashed border-emerald-300/40 flex items-center justify-center pointer-events-none">
+                    <div class="w-2 h-2 rounded-full bg-emerald-400/40"></div>
+                </div>
+
+                <!-- Interactive Target Zone Markers (Touch-Optimized) -->
+                <div onclick="triggerTarget('FL')" class="target-zone absolute top-[12%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">FL</div>
+                </div>
+
+                <div onclick="triggerTarget('FR')" class="target-zone absolute top-[12%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">FR</div>
+                </div>
+
+                <div onclick="triggerTarget('ML')" class="target-zone absolute top-[50%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">ML</div>
+                </div>
+
+                <div onclick="triggerTarget('MR')" class="target-zone absolute top-[50%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">MR</div>
+                </div>
+
+                <div onclick="triggerTarget('BL')" class="target-zone absolute top-[88%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">BL</div>
+                </div>
+
+                <div onclick="triggerTarget('BR')" class="target-zone absolute top-[88%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
+                    <div class="w-10 h-10 rounded-full bg-slate-900/80 border-2 border-emerald-400 flex items-center justify-center text-xs font-extrabold text-emerald-300 shadow-md">BR</div>
+                </div>
+
+                <!-- Player Avatar Dot -->
+                <div id="player-avatar" class="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 z-40 transition-all duration-500 ease-in-out pointer-events-none">
+                    <div class="relative flex items-center justify-center">
+                        <div class="w-7 h-7 rounded-full bg-sky-500 border-2 border-white shadow-lg flex items-center justify-center">
+                            <i class="fa-solid fa-user text-slate-950 text-[10px]"></i>
+                        </div>
+                        <div class="absolute -bottom-4 bg-slate-950/80 text-[9px] font-bold text-sky-300 px-1.5 py-0.2 rounded border border-sky-500/40 uppercase whitespace-nowrap">
+                            Player
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Prominent Big Glowing Red Dot Landing Indicator -->
+                <div id="shuttle-indicator" class="red-dot-animated absolute top-[50%] left-[50%] z-50 pointer-events-none">
+                    <div class="relative flex items-center justify-center">
+                        <div class="ripple-red absolute w-14 h-14 rounded-full bg-rose-500/60"></div>
+                        <div class="w-8 h-8 rounded-full bg-rose-600 border-4 border-white shadow-2xl shadow-rose-500 flex items-center justify-center">
+                            <div class="w-2.5 h-2.5 rounded-full bg-white"></div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+        <!-- Left/Bottom Side: Controls Panel -->
+        <section class="order-2 lg:order-1 lg:col-span-5 space-y-4">
 
             <!-- Primary Playback Controls -->
             <div class="bg-slate-900/80 backdrop-blur-md p-4 rounded-2xl border border-slate-800 shadow-xl space-y-4">
@@ -304,133 +420,53 @@
                 </div>
                 <div class="flex items-center justify-between">
                     <span class="font-semibold text-slate-300 flex items-center gap-1.5">
-                        <i class="fa-solid fa-volume-high text-amber-400"></i> Audio
+                        <i class="fa-solid fa-volume-high text-amber-400"></i> Audio Pop
                     </span>
                     <label class="relative inline-flex items-center cursor-pointer">
                         <input type="checkbox" id="sound-toggle" class="sr-only peer">
                         <div class="w-7 h-4 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-emerald-500"></div>
                     </label>
                 </div>
-            </div>
-
-        </section>
-
-        <!-- Right Side: Half Badminton Court Visualizer (7 cols) -->
-        <section id="court-panel-container" class="lg:col-span-7 flex flex-col items-center justify-center relative transition-all duration-300">
-            
-            <!-- Fullscreen Overlay Bar (Visible inside Fullscreen mode) -->
-            <div id="fullscreen-overlay-bar" class="hidden w-full max-w-lg mb-2 items-center justify-between bg-slate-900/90 backdrop-blur-md px-4 py-2 rounded-xl border border-slate-700 shadow-2xl z-50">
-                <div class="flex items-center gap-3">
-                    <button onclick="togglePlay()" class="p-2 rounded-lg bg-emerald-500/20 text-emerald-400 border border-emerald-500/40">
-                        <i id="play-icon-fs" class="fa-solid fa-play"></i>
-                    </button>
-                    <button onclick="resetRally()" class="p-2 rounded-lg bg-slate-800 text-slate-300 border border-slate-700">
-                        <i class="fa-solid fa-rotate-left"></i>
-                    </button>
+                <div class="flex items-center justify-between col-span-2 sm:col-span-1 pt-1 border-t border-slate-800/40">
+                    <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-bullhorn text-purple-400"></i> Voice Callout
+                    </span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="voice-toggle" class="sr-only peer">
+                        <div class="w-7 h-4 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-purple-500"></div>
+                    </label>
                 </div>
-                <div class="text-xs font-bold text-slate-300">
-                    Pace: <span id="stat-pace" class="text-emerald-400 font-mono">2.0s</span> | Mode: <span id="stat-mode" class="text-amber-400">Singles Rally</span>
+                <div class="flex items-center justify-between col-span-2 sm:col-span-1 pt-1 border-t border-slate-800/40">
+                    <span class="font-semibold text-slate-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-sun text-amber-300"></i> Keep Awake
+                    </span>
+                    <label class="relative inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="wakelock-toggle" onchange="toggleWakeLock(this.checked)" class="sr-only peer">
+                        <div class="w-7 h-4 bg-slate-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-amber-400"></div>
+                    </label>
                 </div>
-                <button onclick="toggleCourtFullscreen()" id="fullscreen-btn-fs" class="px-3 py-1.5 rounded-lg bg-slate-800 text-sky-400 text-xs font-bold border border-slate-700">
-                    <i class="fa-solid fa-compress"></i> Exit Fullscreen
-                </button>
-            </div>
-
-            <!-- Badminton Court Canvas Wrapper -->
-            <div id="badminton-court" class="relative w-full max-w-[480px] aspect-[61/67] bg-emerald-800 border-4 border-slate-100 rounded-2xl court-glow overflow-hidden shadow-2xl">
-                
-                <!-- Court Flooring Texture Lines -->
-                <div class="absolute inset-0 bg-gradient-to-b from-emerald-700 to-emerald-900 opacity-90"></div>
-
-                <!-- SVG Layer for Dynamic Flight Arc Path -->
-                <svg id="flight-path-svg" class="absolute inset-0 w-full h-full pointer-events-none z-10 hidden" viewBox="0 0 100 100" preserveAspectRatio="none">
-                    <path id="flight-arc-path" d="" fill="none" stroke="#f59e0b" stroke-width="2.5" stroke-dasharray="4 2" stroke-linecap="round"/>
-                </svg>
-
-                <!-- Net Area (Top Edge of Half Court) -->
-                <div class="absolute top-0 left-0 right-0 h-4 bg-slate-900/60 border-b-4 border-white flex items-center justify-center z-20">
-                    <span class="text-[9px] font-extrabold tracking-widest text-slate-300 uppercase">NET LINE</span>
-                </div>
-
-                <!-- Short Service Line (At 30% from top) -->
-                <div class="absolute top-[30%] left-0 right-0 h-[3px] bg-white opacity-90 z-0"></div>
-
-                <!-- Center Service Line (From Short Service Line to Baseline) -->
-                <div class="absolute top-[30%] bottom-0 left-[50%] w-[3px] -translate-x-[50%] bg-white opacity-90 z-0"></div>
-
-                <!-- Doubles Long Service Line (At 80% from top) -->
-                <div class="absolute top-[80%] left-0 right-0 h-[2px] bg-white/70 stroke-dash opacity-80 z-0"></div>
-
-                <!-- Singles Sidelines (Inner side boundaries at 8% left/right) -->
-                <div class="absolute top-0 bottom-0 left-[8%] w-[2px] bg-white/60 z-0"></div>
-                <div class="absolute top-0 bottom-0 right-[8%] w-[2px] bg-white/60 z-0"></div>
-
-                <!-- Court Base Center Indicator (Player Home) -->
-                <div class="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 w-8 h-8 rounded-full border-2 border-dashed border-emerald-300/40 flex items-center justify-center pointer-events-none">
-                    <div class="w-2 h-2 rounded-full bg-emerald-400/40"></div>
-                </div>
-
-                <!-- Interactive Target Zone Markers (Clickable) -->
-                <!-- Front Left Target Zone -->
-                <div onclick="triggerTarget('FL')" class="target-zone absolute top-[12%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">FL</div>
-                </div>
-
-                <!-- Front Right Target Zone -->
-                <div onclick="triggerTarget('FR')" class="target-zone absolute top-[12%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">FR</div>
-                </div>
-
-                <!-- Mid Left Target Zone -->
-                <div onclick="triggerTarget('ML')" class="target-zone absolute top-[50%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">ML</div>
-                </div>
-
-                <!-- Mid Right Target Zone -->
-                <div onclick="triggerTarget('MR')" class="target-zone absolute top-[50%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">MR</div>
-                </div>
-
-                <!-- Back Left Target Zone -->
-                <div onclick="triggerTarget('BL')" class="target-zone absolute top-[88%] left-[15%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">BL</div>
-                </div>
-
-                <!-- Back Right Target Zone -->
-                <div onclick="triggerTarget('BR')" class="target-zone absolute top-[88%] left-[85%] -translate-x-1/2 -translate-y-1/2 cursor-pointer group z-30">
-                    <div class="w-9 h-9 rounded-full bg-slate-900/70 border-2 border-emerald-400 flex items-center justify-center text-[10px] font-extrabold text-emerald-300 shadow-md">BR</div>
-                </div>
-
-                <!-- Player Avatar Dot (Moves to Target and returns to Middle Base) -->
-                <div id="player-avatar" class="absolute top-[50%] left-[50%] -translate-x-1/2 -translate-y-1/2 z-40 transition-all duration-500 ease-in-out pointer-events-none">
-                    <div class="relative flex items-center justify-center">
-                        <div class="w-7 h-7 rounded-full bg-sky-500 border-2 border-white shadow-lg flex items-center justify-center">
-                            <i class="fa-solid fa-user text-slate-950 text-[10px]"></i>
-                        </div>
-                        <div class="absolute -bottom-4 bg-slate-950/80 text-[9px] font-bold text-sky-300 px-1.5 py-0.2 rounded border border-sky-500/40 uppercase whitespace-nowrap">
-                            Player
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Prominent Big Glowing Red Dot Landing Indicator -->
-                <div id="shuttle-indicator" class="red-dot-animated absolute top-[50%] left-[50%] z-50 pointer-events-none">
-                    <div class="relative flex items-center justify-center">
-                        <div class="ripple-red absolute w-14 h-14 rounded-full bg-rose-500/60"></div>
-                        <div class="w-8 h-8 rounded-full bg-rose-600 border-4 border-white shadow-2xl shadow-rose-500 flex items-center justify-center">
-                            <div class="w-2.5 h-2.5 rounded-full bg-white"></div>
-                        </div>
-                    </div>
-                </div>
-
             </div>
 
         </section>
 
     </main>
 
+    <!-- Mobile Quick Action Floating Bar (Visible on mobile screens) -->
+    <div id="mobile-bottom-bar" class="lg:hidden fixed bottom-0 left-0 right-0 bg-slate-900/95 backdrop-blur-lg border-t border-slate-800 p-2.5 px-4 z-40 flex items-center justify-between gap-3 shadow-2xl">
+        <button onclick="togglePlay()" class="flex-1 py-2.5 rounded-xl font-bold bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 flex items-center justify-center gap-2 text-sm shadow-md">
+            <i id="play-icon-mb" class="fa-solid fa-play"></i>
+            <span id="play-text-mb">Start</span>
+        </button>
+        <button onclick="resetRally()" class="py-2.5 px-4 rounded-xl font-bold bg-slate-800 text-slate-300 border border-slate-700 text-sm">
+            <i class="fa-solid fa-rotate-left"></i>
+        </button>
+        <button onclick="toggleCourtFullscreen()" class="py-2.5 px-4 rounded-xl font-bold bg-sky-950 text-sky-400 border border-sky-700/60 text-sm flex items-center gap-1.5">
+            <i class="fa-solid fa-expand"></i> Fullscreen
+        </button>
+    </div>
+
     <!-- Footer -->
-    <footer class="max-w-6xl w-full mx-auto pt-3 border-t border-slate-800 text-center text-xs text-slate-500">
+    <footer class="max-w-6xl w-full mx-auto pt-3 border-t border-slate-800 text-center text-xs text-slate-500 hidden md:block">
         Badminton Half Court Visualizer &copy; 2026 | Optimized for Mobile & Landscape View
     </footer>
 
@@ -450,15 +486,16 @@
         let totalHitsCount = 0;
         let audioCtx = null;
         let previousZoneKey = 'BL';
+        let wakeLock = null;
 
-        // Target Zone Coordinates (% top, % left)
+        // Target Zone Coordinates (% top, % left) & Voice Announcement Names
         const targetCoordinates = {
-            'FL': { top: 12, left: 15, name: 'Front Left' },
-            'FR': { top: 12, left: 85, name: 'Front Right' },
-            'ML': { top: 50, left: 15, name: 'Mid Left' },
-            'MR': { top: 50, left: 85, name: 'Mid Right' },
-            'BL': { top: 88, left: 15, name: 'Back Left' },
-            'BR': { top: 88, left: 85, name: 'Back Right' }
+            'FL': { top: 12, left: 15, name: 'Front Left', announce: 'Front Left' },
+            'FR': { top: 12, left: 85, name: 'Front Right', announce: 'Front Right' },
+            'ML': { top: 50, left: 15, name: 'Mid Left', announce: 'Middle Left' },
+            'MR': { top: 50, left: 85, name: 'Mid Right', announce: 'Middle Right' },
+            'BL': { top: 88, left: 15, name: 'Back Left', announce: 'Rear Left' },
+            'BR': { top: 88, left: 85, name: 'Back Right', announce: 'Rear Right' }
         };
 
         const presetMultiplier = {
@@ -476,7 +513,7 @@
         // Element Selectors (Lazy loaded during initDOM to guarantee non-null references)
         let courtContainer, shuttleIndicator, playerAvatar, flightPathSvg, flightArcPath;
         let playBtn, fullscreenBtn, fullscreenBtnFs, playIcon, playText, playIconFs;
-        let statPace, statHits, statMode, soundToggle, arcToggle;
+        let statPace, statHits, statMode, soundToggle, voiceToggle, arcToggle, wakelockToggle;
 
         function initDOM() {
             courtContainer = document.getElementById('court-panel-container');
@@ -494,8 +531,49 @@
             statHits = document.getElementById('stat-hits');
             statMode = document.getElementById('stat-mode');
             soundToggle = document.getElementById('sound-toggle');
+            voiceToggle = document.getElementById('voice-toggle');
             arcToggle = document.getElementById('arc-toggle');
+            wakelockToggle = document.getElementById('wakelock-toggle');
         }
+
+        // Voice Synthesizer Announcement
+        function announceZone(zoneKey) {
+            if (!voiceToggle || !voiceToggle.checked) return;
+            const target = targetCoordinates[zoneKey];
+            if (!target || !('speechSynthesis' in window)) return;
+
+            window.speechSynthesis.cancel(); // Cancel queued announcements for instant timing
+            const utterance = new SpeechSynthesisUtterance(target.announce);
+            utterance.rate = 1.3; // Slightly faster for responsive drill timing
+            utterance.pitch = 1.0;
+            utterance.volume = 1.0;
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // Keep Awake / Screen Wake Lock API
+        async function toggleWakeLock(enabled) {
+            if (enabled) {
+                try {
+                    if ('wakeLock' in navigator) {
+                        wakeLock = await navigator.wakeLock.request('screen');
+                    }
+                } catch (err) {
+                    console.log('Wake Lock Error:', err);
+                }
+            } else {
+                if (wakeLock) {
+                    await wakeLock.release();
+                    wakeLock = null;
+                }
+            }
+        }
+
+        // Re-acquire wake lock on visibility change if enabled
+        document.addEventListener('visibilitychange', async () => {
+            if (wakeLock !== null && document.visibilityState === 'visible') {
+                wakeLock = await navigator.wakeLock.request('screen');
+            }
+        });
 
         // Audio synthesizer
         function playImpactSound() {
@@ -580,8 +658,9 @@
             void shuttleIndicator.offsetWidth; // Trigger reflow
             shuttleIndicator.classList.add('active');
 
-            // Sound effect
+            // Audio & Voice Announcements
             playImpactSound();
+            announceZone(zoneKey);
 
             // Draw Flight Arc from previous spot
             drawFlightArc(previousZoneKey, zoneKey);
